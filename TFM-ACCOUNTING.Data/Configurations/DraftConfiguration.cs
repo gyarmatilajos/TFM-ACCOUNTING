@@ -1,0 +1,36 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using TFM_ACCOUNTING.Data.Entities;
+
+namespace TFM_ACCOUNTING.Data.Configurations;
+
+internal sealed class DraftConfiguration : IEntityTypeConfiguration<InvoiceDraft>, IEntityTypeConfiguration<DraftLine>
+{
+    public void Configure(EntityTypeBuilder<InvoiceDraft> b)
+    {
+        b.HasOne<OwnCompany>().WithMany().HasForeignKey(x => x.OwnCompanyId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Partner>().WithMany().HasForeignKey(x => x.PartnerId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<PaymentMethod>().WithMany().HasForeignKey(x => x.PaymentMethodId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.InvoiceDraftId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.Notes).HasMaxLength(2000);
+        b.Property(x => x.RowVersion).IsRowVersion();
+        b.ToTable(t => t.HasCheckConstraint("CK_DraftPeriod", "PeriodStart <= PeriodEnd"));
+    }
+
+    public void Configure(EntityTypeBuilder<DraftLine> b)
+    {
+        b.HasOne<BillingServiceItem>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.ServiceId, x.SourceMonth }).IsUnique();
+        b.Property(x => x.Name).HasMaxLength(200);
+        b.Property(x => x.Notes).HasMaxLength(2000);
+        b.Property(x => x.Unit).HasMaxLength(30);
+        b.Property(x => x.DefaultVat).HasMaxLength(15);
+        b.Property(x => x.VatCode).HasMaxLength(15);
+        b.Property(x => x.Quantity).HasPrecision(18, 6);
+        b.Property(x => x.Price).HasPrecision(18, 2);
+        b.Property(x => x.Net).HasPrecision(20, 2);
+        b.Property(x => x.Gross).HasPrecision(20, 2);
+        b.Property(x => x.RowVersion).IsRowVersion();
+        b.ToTable(t => t.HasCheckConstraint("CK_DraftLine", "DAY(SourceMonth) = 1 AND Quantity > 0 AND Price > 0 AND Gross > 0"));
+    }
+}

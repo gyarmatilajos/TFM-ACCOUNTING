@@ -42,10 +42,6 @@ A `SettingsServiceFactory` csoportonként `ISettingsService` példányt ad vissz
 
 Mindhárom `Response<T>`-t ad vissza. A szolgáltatás validálja a mezőket és a működésválasztást; névduplikációt és verzióütközést külön hibakóddal jelez. Az adatbázis egyedi indexe két kliens közötti versenyhelyzetben is kizárja a névduplikációt. Módosításhoz és állapotváltáshoz a betöltött `RowVersion` szükséges. A felület hiba esetén megőrzi a szerkesztett adatokat.
 
-## Séma és további lépések
+## Séma és üzleti ellenőrzés
 
-A korábbi mezők helyére kapcsolatok kerültek: `PartnerTypeId`, `ObligationTypeId`, `InvoiceTypeId`, `PaymentMethodId`, `SettlementTypeId`. A fizetési mód továbbra is opcionális a kötelezettségen, és a tényleges pénzmozgásnál kötelező. Nincsenek enum-sorszámokra korlátozó CHECK feltételek.
-
-A korábbi típusfüggő CHECK feltételeket a táblákon belül ellenőrizhető időszak- és fizetésiszerkezet-ellenőrzések váltják. Az időszak **típus szerinti kötelezőségét**, a számlaadatok szükségességét és a rendezés típus szerinti szabályait a következő kötelezettség-/fizetési szolgáltatásokban a fenti törzsadat-tulajdonságok alapján kell ellenőrizni; ezek a szolgáltatások még nem készültek el. Közvetlen SQL vagy DbContext írásnál a típusfüggő üzleti szabályok nincsenek teljes körűen kikényszerítve.
-
-Nem futott éles migráció. A kezdő törzsadatok az eredeti enumok sorszámait kapják, de a működés nem függ ezektől. Meglévő, korábbi sémájú adatbázisra külön adatmegőrző migrációt kell készíteni; azt a generált CREATE sémával nem szabad felülírni.
+A kötelezettség- és rendezésszolgáltatások a törzsadatjelzők alapján érvényesítik az üzleti működést. A séma táblaszinten ellenőrzi az időszakpárt és a rendezés szerkezetét. A kezdeti törzsadatokat az EF migráció telepíti. Részletek a [fejlesztési kézikönyvben](fejlesztesi-dokumentacio.md).

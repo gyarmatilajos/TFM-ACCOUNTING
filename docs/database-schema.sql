@@ -116,6 +116,20 @@ CREATE TABLE [SettlementTypes] (
 GO
 
 
+CREATE TABLE [CompanyVatPeriods] (
+    [Id] int NOT NULL IDENTITY,
+    [OwnCompanyId] int NOT NULL,
+    [EffectiveFrom] date NOT NULL,
+    [IsExempt] bit NOT NULL,
+    [CreatedAtUtc] datetime2 NOT NULL,
+    [UpdatedAtUtc] datetime2 NOT NULL,
+    [RowVersion] rowversion NOT NULL,
+    CONSTRAINT [PK_CompanyVatPeriods] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_CompanyVatPeriods_OwnCompanies_OwnCompanyId] FOREIGN KEY ([OwnCompanyId]) REFERENCES [OwnCompanies] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+
 CREATE TABLE [Partners] (
     [Id] int NOT NULL IDENTITY,
     [Name] nvarchar(200) NOT NULL,
@@ -135,6 +149,61 @@ CREATE TABLE [Partners] (
     CONSTRAINT [CK_Partners_Name] CHECK (LEN(LTRIM(RTRIM([Name]))) > 0),
     CONSTRAINT [CK_Partners_TaxNumber] CHECK (LEN(LTRIM(RTRIM([TaxNumber]))) > 0),
     CONSTRAINT [FK_Partners_PartnerTypes_PartnerTypeId] FOREIGN KEY ([PartnerTypeId]) REFERENCES [PartnerTypes] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+
+CREATE TABLE [BillingServices] (
+    [Id] int NOT NULL IDENTITY,
+    [Name] nvarchar(200) NOT NULL,
+    [IsActive] bit NOT NULL,
+    [SuggestionDay] int NULL,
+    [PaymentDays] int NULL,
+    [Continuous] bit NULL,
+    [Recurring] bit NOT NULL,
+    [InvoiceName] nvarchar(200) NULL,
+    [OwnCompanyId] int NULL,
+    [PartnerId] int NULL,
+    [Daily] bit NULL,
+    [Unit] nvarchar(30) NULL,
+    [VatCode] nvarchar(15) NULL,
+    [GrossPrice] decimal(18,2) NULL,
+    [CreatedAtUtc] datetime2 NOT NULL,
+    [UpdatedAtUtc] datetime2 NOT NULL,
+    [RowVersion] rowversion NOT NULL,
+    CONSTRAINT [PK_BillingServices] PRIMARY KEY ([Id]),
+    CONSTRAINT [CK_Service_Kind] CHECK (([Recurring] = 0 AND OwnCompanyId IS NULL AND PartnerId IS NULL AND InvoiceName IS NULL
+ AND SuggestionDay IS NULL AND PaymentDays IS NULL AND Continuous IS NULL AND Daily IS NULL AND (GrossPrice IS NULL OR GrossPrice > 0))
+OR ([Recurring] = 1 AND OwnCompanyId IS NOT NULL AND PartnerId IS NOT NULL
+ AND InvoiceName IS NOT NULL AND Daily IS NOT NULL AND [Unit] IS NOT NULL
+ AND SuggestionDay IS NOT NULL AND SuggestionDay BETWEEN 1 AND 31
+ AND PaymentDays IS NOT NULL AND PaymentDays >= 0 AND Continuous IS NOT NULL AND VatCode IS NOT NULL AND GrossPrice IS NULL)),
+    CONSTRAINT [FK_BillingServices_OwnCompanies_OwnCompanyId] FOREIGN KEY ([OwnCompanyId]) REFERENCES [OwnCompanies] ([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_BillingServices_Partners_PartnerId] FOREIGN KEY ([PartnerId]) REFERENCES [Partners] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+
+CREATE TABLE [InvoiceDrafts] (
+    [Id] int NOT NULL IDENTITY,
+    [OwnCompanyId] int NOT NULL,
+    [PartnerId] int NOT NULL,
+    [PaymentMethodId] int NOT NULL,
+    [IssueDate] date NOT NULL,
+    [DueDate] date NOT NULL,
+    [PerformanceDate] date NOT NULL,
+    [PeriodStart] date NOT NULL,
+    [PeriodEnd] date NOT NULL,
+    [Continuous] bit NOT NULL,
+    [Notes] nvarchar(2000) NULL,
+    [CreatedAtUtc] datetime2 NOT NULL,
+    [UpdatedAtUtc] datetime2 NOT NULL,
+    [RowVersion] rowversion NOT NULL,
+    CONSTRAINT [PK_InvoiceDrafts] PRIMARY KEY ([Id]),
+    CONSTRAINT [CK_DraftPeriod] CHECK (PeriodStart <= PeriodEnd),
+    CONSTRAINT [FK_InvoiceDrafts_OwnCompanies_OwnCompanyId] FOREIGN KEY ([OwnCompanyId]) REFERENCES [OwnCompanies] ([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_InvoiceDrafts_Partners_PartnerId] FOREIGN KEY ([PartnerId]) REFERENCES [Partners] ([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_InvoiceDrafts_PaymentMethods_PaymentMethodId] FOREIGN KEY ([PaymentMethodId]) REFERENCES [PaymentMethods] ([Id]) ON DELETE NO ACTION
 );
 GO
 
@@ -169,6 +238,54 @@ CREATE TABLE [Obligations] (
     CONSTRAINT [FK_Obligations_OwnCompanies_OwnCompanyId] FOREIGN KEY ([OwnCompanyId]) REFERENCES [OwnCompanies] ([Id]) ON DELETE NO ACTION,
     CONSTRAINT [FK_Obligations_Partners_PartnerId] FOREIGN KEY ([PartnerId]) REFERENCES [Partners] ([Id]) ON DELETE NO ACTION,
     CONSTRAINT [FK_Obligations_PaymentMethods_PaymentMethodId] FOREIGN KEY ([PaymentMethodId]) REFERENCES [PaymentMethods] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+
+CREATE TABLE [ServicePeriod] (
+    [ServiceId] int NOT NULL,
+    [Start] date NOT NULL,
+    [End] date NULL,
+    [RowVersion] rowversion NOT NULL,
+    CONSTRAINT [PK_ServicePeriod] PRIMARY KEY ([ServiceId], [Start]),
+    CONSTRAINT [CK_ServicePeriod] CHECK ([End] IS NULL OR [End] >= [Start]),
+    CONSTRAINT [FK_ServicePeriod_BillingServices_ServiceId] FOREIGN KEY ([ServiceId]) REFERENCES [BillingServices] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+
+CREATE TABLE [ServiceRate] (
+    [ServiceId] int NOT NULL,
+    [FromMonth] date NOT NULL,
+    [Gross] decimal(18,2) NOT NULL,
+    [RowVersion] rowversion NOT NULL,
+    CONSTRAINT [PK_ServiceRate] PRIMARY KEY ([ServiceId], [FromMonth]),
+    CONSTRAINT [CK_ServiceRate] CHECK (DAY(FromMonth) = 1 AND Gross > 0),
+    CONSTRAINT [FK_ServiceRate_BillingServices_ServiceId] FOREIGN KEY ([ServiceId]) REFERENCES [BillingServices] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+
+CREATE TABLE [DraftLines] (
+    [Id] int NOT NULL IDENTITY,
+    [InvoiceDraftId] int NOT NULL,
+    [ServiceId] int NOT NULL,
+    [SourceMonth] date NOT NULL,
+    [Name] nvarchar(200) NOT NULL,
+    [Unit] nvarchar(30) NOT NULL,
+    [Notes] nvarchar(2000) NULL,
+    [Intervals] nvarchar(max) NOT NULL,
+    [Quantity] decimal(18,6) NOT NULL,
+    [Price] decimal(18,2) NOT NULL,
+    [DefaultVat] nvarchar(15) NOT NULL,
+    [VatCode] nvarchar(15) NOT NULL,
+    [Net] decimal(20,2) NOT NULL,
+    [Gross] decimal(20,2) NOT NULL,
+    [RowVersion] rowversion NOT NULL,
+    CONSTRAINT [PK_DraftLines] PRIMARY KEY ([Id]),
+    CONSTRAINT [CK_DraftLine] CHECK (DAY(SourceMonth) = 1 AND Quantity > 0 AND Price > 0 AND Gross > 0),
+    CONSTRAINT [FK_DraftLines_BillingServices_ServiceId] FOREIGN KEY ([ServiceId]) REFERENCES [BillingServices] ([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_DraftLines_InvoiceDrafts_InvoiceDraftId] FOREIGN KEY ([InvoiceDraftId]) REFERENCES [InvoiceDrafts] ([Id]) ON DELETE NO ACTION
 );
 GO
 
@@ -301,7 +418,27 @@ CREATE UNIQUE INDEX [IX_Attachments_RelativePath] ON [Attachments] ([RelativePat
 GO
 
 
+CREATE INDEX [IX_BillingServices_OwnCompanyId] ON [BillingServices] ([OwnCompanyId]);
+GO
+
+
+CREATE INDEX [IX_BillingServices_PartnerId] ON [BillingServices] ([PartnerId]);
+GO
+
+
+CREATE UNIQUE INDEX [IX_CompanyVatPeriods_OwnCompanyId_EffectiveFrom] ON [CompanyVatPeriods] ([OwnCompanyId], [EffectiveFrom]);
+GO
+
+
 CREATE UNIQUE INDEX [IX_CostCategories_Name] ON [CostCategories] ([Name]);
+GO
+
+
+CREATE INDEX [IX_DraftLines_InvoiceDraftId] ON [DraftLines] ([InvoiceDraftId]);
+GO
+
+
+CREATE UNIQUE INDEX [IX_DraftLines_ServiceId_SourceMonth] ON [DraftLines] ([ServiceId], [SourceMonth]);
 GO
 
 
@@ -322,6 +459,18 @@ GO
 
 
 CREATE INDEX [IX_InvoiceDetails_PerformanceDate] ON [InvoiceDetails] ([PerformanceDate]);
+GO
+
+
+CREATE INDEX [IX_InvoiceDrafts_OwnCompanyId] ON [InvoiceDrafts] ([OwnCompanyId]);
+GO
+
+
+CREATE INDEX [IX_InvoiceDrafts_PartnerId] ON [InvoiceDrafts] ([PartnerId]);
+GO
+
+
+CREATE INDEX [IX_InvoiceDrafts_PaymentMethodId] ON [InvoiceDrafts] ([PaymentMethodId]);
 GO
 
 

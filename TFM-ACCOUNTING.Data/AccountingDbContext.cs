@@ -5,7 +5,11 @@ namespace TFM_ACCOUNTING.Data;
 
 public sealed class AccountingDbContext(DbContextOptions<AccountingDbContext> options) : DbContext(options)
 {
+    public DbSet<InvoiceDraft> InvoiceDrafts => Set<InvoiceDraft>();
+    public DbSet<DraftLine> DraftLines => Set<DraftLine>();
+    public DbSet<BillingServiceItem> BillingServices => Set<BillingServiceItem>();
     public DbSet<OwnCompany> OwnCompanies => Set<OwnCompany>();
+    public DbSet<CompanyVatPeriod> CompanyVatPeriods => Set<CompanyVatPeriod>();
     public DbSet<Partner> Partners => Set<Partner>();
     public DbSet<Obligation> Obligations => Set<Obligation>();
     public DbSet<InvoiceDetails> InvoiceDetails => Set<InvoiceDetails>();

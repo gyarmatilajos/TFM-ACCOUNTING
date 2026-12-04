@@ -31,6 +31,19 @@ static class OwnCompanyChecks
         Check((await service.ListAsync(new(Page: 0))).ErrorCode == ErrorCode.Validation, "Invalid company page accepted.");
         Check((await service.ListAsync(new(SortBy: "Unknown"))).ErrorCode == ErrorCode.Validation, "Invalid company sorting accepted.");
         Check((await service.ListAsync(new(Page: int.MaxValue))).ErrorCode == ErrorCode.Validation, "Overflowing company page accepted.");
+        var firstDay = new DateOnly(2026, 1, 1);
+        var history = new VatHistory([new(firstDay.AddYears(1), false, [2]), new(firstDay, true, [1])]);
+        Check(history.At(firstDay.AddDays(-1)) is null && history.At(firstDay)!.IsExempt &&
+            !history.At(firstDay.AddYears(1))!.IsExempt, "VAT change dates incorrect.");
+        var invoice = System.Xml.Linq.XElement.Parse("""
+            <szamla xmlns="http://www.szamlazz.hu/szamla">
+                <szallito><adoszam>12345678-1-42</adoszam></szallito>
+                <alap><szamlaszam>T-1</szamlaszam><tipus>SZ</tipus></alap>
+            </szamla>
+            """);
+        Check(AgentVerification.CheckInvoice(invoice, "12345678142", "T-1").IsSuccess &&
+            !AgentVerification.CheckInvoice(invoice, "12345678142", "T-2").IsSuccess &&
+            !AgentVerification.CheckInvoice(invoice, "98765432142", "T-1").IsSuccess, "Issuer verification failed.");
         var cancelled = false;
         try { await service.GetAsync(1, new CancellationToken(true)); }
         catch (OperationCanceledException) { cancelled = true; }
@@ -48,6 +61,18 @@ static class OwnCompanyChecks
         });
         Check(created.IsSuccess, "Company create failed: " + created.Message);
         var original = created.Data!;
+        var billing = new CompanyBillingService(factory);
+        var initial = (await billing.LoadAsync(original)).Data!;
+        Check(initial.Changes.Count == 0, "Unexpected default VAT status.");
+        var from = new DateOnly(2026, 1, 1);
+        var saved = (await billing.SaveAsync(original, initial, from, true)).Data!;
+        Check(saved.At(from)!.IsExempt, "VAT history save failed.");
+        Check((await billing.SaveAsync(original, initial, from, false)).ErrorCode == ErrorCode.ConcurrencyConflict,
+            "Stale VAT update accepted.");
+        var corrected = (await billing.SaveAsync(original, saved, from, false)).Data!;
+        Check(!corrected.Changes.Single().IsExempt, "VAT correction failed.");
+        Check((await billing.RemoveAsync(original, corrected, corrected.Changes.Single())).Data!.Changes.Count == 0,
+            "VAT removal failed.");
         Check(original is { Name: "Teszt Cég Kft.", ShortName: null, City: "Budapest", RowVersion.Length: 8 }, "Company normalization/version failed.");
         Check((await service.SaveAsync(Request("Másik cég", "test-001"))).ErrorCode == ErrorCode.Duplicate, "Case-insensitive company duplicate accepted.");
         var current = (await service.GetAsync(original.Id)).Data!;
@@ -107,6 +132,9 @@ static class OwnCompanyChecks
         vm.SaveCommand.Execute(null);
         Check(vm.IsDirty && vm.Name == "Módosított cégnév" && vm.Message.Contains("másik kliens"), "Failed save lost edits.");
         vm.Name = "Minta Kereskedelmi Kft.";
+        var dialog = new CompanyBillingWindow(new ApplicationServices(AccountingDatabase.LocalConnectionString).CompanyBilling, vm.SavedCompany!);
+        dialog.Measure(new Size(680, 760));
+        dialog.Close();
         var view = new OwnCompaniesView { DataContext = vm };
         view.Measure(new Size(1250, 800));
         view.Arrange(new Rect(0, 0, 1250, 800));

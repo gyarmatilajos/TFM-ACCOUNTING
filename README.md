@@ -2,6 +2,8 @@
 
 .NET 10 / WPF számla- és kötelezettségnyilvántartó. Az első verzió HUF-tételeket kezel, alkalmazásbeli felhasználókezelés nélkül.
 
+Az aktuális [fejlesztési kézikönyv](docs/fejlesztesi-dokumentacio.md) tartalmazza az adatmodellt, az üzleti és felületi szabályokat, az éles telepítést és az Android-tervet.
+
 ## Indítás helyi adatbázissal
 
 A fejlesztéshez megmaradó **TFM_ACCOUNTING_Development** adatbázist használjuk a **(localdb)\MSSQLLocalDB** példányon. A WPF alkalmazás ezt választja alapértelmezésként; külön kapcsolatbeállítás nem szükséges. A mostani gépen az adatbázis már létrejött, és tartalmazza a kezdő törzsadatokat.
@@ -47,8 +49,10 @@ dotnet build TFM-ACCOUNTING.slnx -c Release -m:1
 
 Az ellenőrző script az `obj` mappában készít segédprojektet; a solution három projektből áll. Vizsgálja az adatmodellt és a validációt, rendereli a Beállítások, Saját cégek és Partnerek nézetét. Az integrációs teszt külön, véletlen nevű LocalDB-adatbázisban próbálja ki a migrációkat, törzsadatokat, a cégek és partnerek kezelését, valamint a névegyezés megerősítését, majd eltávolítja kizárólag ezt az eldobható adatbázist. A megmaradó `TFM_ACCOUNTING_Development` adatbázist és a felvitt cégeket nem érinti.
 
-## Későbbi Azure-átállás
+## Éles Windows-kiadás
 
-A `TFM_ACCOUNTING_CONNECTION_STRING` környezeti változó felülírja a helyi alapértelmezést. Később ezen keresztül állítjuk be az Azure SQL-kapcsolatot, és alkalmazzuk rá a migrációkat. Most nem készült és nem módosult Azure-adatbázis. Hozzáférési adat ne kerüljön a repóba.
+Az éles kliens Azure SQL-t használ. A telepítő a kiszolgáló és az adatbázis nevét tartalmazza, az SQL-hitelesítő adatokat a kliens a Windows Hitelesítőadat-kezelőből olvassa. A telepítés leírása a [fejlesztési kézikönyvben](docs/fejlesztesi-dokumentacio.md#7-fejlesztés-ellenőrzés-és-üzembe-helyezés) található.
 
 Részletek: [helyi adatbázis](docs/local-database.md), [Saját cégek](docs/own-companies.md), [Partnerek](docs/partners.md), [adatmodell](docs/data-model.md), [Beállítások](docs/settings.md).
+
+A kimenő modul jóváhagyott terve a [Kimenő számlák fejlesztési referenciájában](docs/kimeno-szamlak.md) olvasható.

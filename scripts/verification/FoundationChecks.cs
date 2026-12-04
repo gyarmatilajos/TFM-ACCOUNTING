@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.RegularExpressions;
+using TFM_ACCOUNTING.Business.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -21,7 +22,7 @@ static void Check(bool condition, string message)
 using var modelDb = new AccountingDbContext(new DbContextOptionsBuilder<AccountingDbContext>()
     .UseSqlServer("Server=(localdb)\\MSSQLLocalDB;Database=TFM_ModelVerification;Trusted_Connection=True").Options);
 var entities = modelDb.Model.GetEntityTypes().ToArray();
-Check(entities.Length == 12, "Expected twelve entities (seven original and five lookup tables).");
+Check(entities.Length == 18, "Expected eighteen entities including VAT history.");
 Check(entities.All(x => x.FindProperty("RowVersion") is { IsConcurrencyToken: true }), "Missing concurrency protection.");
 Check(entities.SelectMany(x => x.GetForeignKeys()).All(x => x.DeleteBehavior == DeleteBehavior.Restrict), "Unexpected cascade delete.");
 Check(entities.SelectMany(x => x.GetProperties()).All(x => !x.IsShadowProperty() && !x.ClrType.IsEnum), "Unexpected shadow/enum property.");
@@ -43,7 +44,7 @@ foreach (var type in new[] { typeof(PartnerType), typeof(ObligationType), typeof
 var invoice = modelDb.Model.FindEntityType(typeof(InvoiceDetails))!;
 Check(invoice.GetIndexes().Any(x => x.IsUnique && x.Properties.Select(p => p.Name).SequenceEqual(new[] { "OwnCompanyId", "PartnerId", "InvoiceNumber" })), "Missing invoice uniqueness.");
 var sql = modelDb.Database.GenerateCreateScript();
-Check(Regex.Matches(sql, "CREATE TABLE").Count == 12, "Expected twelve SQL tables.");
+Check(Regex.Matches(sql, "CREATE TABLE").Count == 18, "Expected eighteen SQL tables.");
 Check(!sql.Contains("[ObligationType] IN") && !sql.Contains("[SettlementType] ="), "Hardcoded enum constraints remain.");
 Directory.CreateDirectory("docs");
 File.WriteAllText("docs/database-schema.sql", sql);
@@ -64,6 +65,38 @@ Check(!invalid.IsSuccess && invalid.ValidationErrors.Count == 1, "Validation err
 foreach (var extension in new[] { "pdf", "jpg", "jpeg", "png", "doc", "docx", "xls", "xlsx", "csv" })
     Check(AttachmentFileTypes.TryGetContentType("sample." + extension.ToUpperInvariant(), out _), "Missing attachment type: " + extension);
 Check(!AttachmentFileTypes.TryGetContentType("sample.exe", out _), "Unexpected attachment type accepted.");
+var template = new ServiceItem("Járőrözés");
+Check(template.ValidationError() == null && template.InvoiceText == template.Name &&
+    (template with { PartnerId = 1 }).ValidationError() != null, "Invalid ad hoc service rules.");
+var november = new DateOnly(2026, 11, 1);
+var regular = new ServiceItem("Porta", true, InvoiceName: "Portaszolgálat", PartnerId: 1, CompanyId: 1,
+    Unit: "hó", VatCode: "27", Daily: false, SuggestionDay: 25, PaymentDays: 8, Continuous: true,
+    Rates: [new(november, 1500000), new(november.AddMonths(1), 1600000)],
+    Periods: [new(november, november.AddDays(9)), new(november.AddDays(20), null)]);
+Check(regular.ValidationError() == null && regular.MonthlyGross(november) == 1000000 &&
+    regular.MonthlyGross(november.AddMonths(1)) == 1600000 && !regular.DueForSuggestion(november.AddDays(23))
+    && regular.DueForSuggestion(november.AddDays(24)), "Proration or rate history failed.");
+var daily = regular with { Daily = true, Rates = [new(november, 40000)], SuggestionDay = 31 };
+Check(daily.MonthlyGross(new(2028,2,1)) == 1160000 && daily.DueForSuggestion(new(2028,2,29)) &&
+    (daily with { Periods = [new(november,null), new(november.AddDays(1),null)] }).ValidationError() != null,
+    "Leap month or overlap validation failed.");
+var monthlyData = new CatalogData([new(1, "Cég")], [new(1, "Vevő"), new(2, "Másik")],
+    [regular, daily with { Unit = "nap", PartnerId = 2 }, template, regular with { IsActive = false }]);
+var proposals = MonthlySuggestion.Build(monthlyData, november, november.AddDays(24));
+Check(proposals.Length == 2 && proposals[0] is { Prorated: true, Upcoming: false, Gross: 1000000, Quantity: "20/30 hó" }
+    && proposals[0].Intervals.Contains(Environment.NewLine) && proposals[1] is { Upcoming: true, Gross: 800000 }
+    && proposals[1].AvailableFrom == november.AddDays(29), "Monthly proposal timing, periods or totals failed.");
+Check(MonthlySuggestion.Build(monthlyData, november.AddMonths(-1), november).Length == 0 &&
+    MonthlySuggestion.Build(monthlyData, november, november.AddMonths(1)).All(x => !x.Upcoming), "Past month failed.");
+var endOfMonth = november.AddDays(29);
+Check(DraftService.Performance(november.AddDays(24), november.AddDays(32), endOfMonth) == november.AddDays(32)
+    && DraftService.Performance(november, november.AddDays(8), endOfMonth) == november
+    && DraftService.Performance(november, endOfMonth.AddDays(90), endOfMonth) == endOfMonth.AddDays(60)
+    && DraftService.Performance(november, endOfMonth, endOfMonth) == endOfMonth, "Draft dates failed.");
+Check(!DraftService.Compatible(proposals) && DraftService.Compatible([proposals[0], proposals[1] with { Buyer = proposals[0].Buyer }])
+    && DraftService.Net(127000, "27") == 100000 && DraftService.Net(127000, "AAM") == 127000, "Draft VAT or merge failed.");
+Check(modelDb.Model.FindEntityType(typeof(DraftLine))!.GetIndexes().Any(i => i.IsUnique &&
+    i.Properties.Select(p => p.Name).SequenceEqual(new[] { "ServiceId", "SourceMonth" })), "Duplicate draft protection missing.");
 var noDbFactory = new SettingsServiceFactory(new RejectingFactory());
 foreach (var group in SettingsCatalog.Groups)
 {
@@ -111,6 +144,82 @@ var renderThread = new Thread(() =>
         png.Save(file);
         OwnCompanyChecks.RenderPreview();
         PartnerChecks.RenderPreview();
+        var monthly = new TFM_ACCOUNTING.Desktop.Views.MonthlyView();
+        var example = regular with { Rates = [new(new DateOnly(2000,1,1), 123000)], SuggestionDay = 1,
+            Periods = [new(new DateOnly(2000,1,1), null)] };
+        monthly.Display(monthlyData with { Items = [example, example with { PartnerId = 2 }] });
+        monthly.Measure(new Size(1000,680));
+        monthly.Arrange(new Rect(0,0,1000,680));
+        monthly.UpdateLayout();
+        var monthlyRows = (System.Windows.Controls.DataGrid)monthly.FindName("Rows");
+        static System.Windows.Controls.CheckBox? FindBox(DependencyObject parent)
+        {
+            if (parent is System.Windows.Controls.CheckBox box) return box;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (FindBox(VisualTreeHelper.GetChild(parent, i)) is { } found) return found;
+            return null;
+        }
+        void ClickBox(int index)
+        {
+            var row = monthlyRows.ItemContainerGenerator.ContainerFromIndex(index);
+            var box = FindBox(row) ?? throw new Exception("Missing suggestion checkbox");
+            box.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,
+                Environment.TickCount, System.Windows.Input.MouseButton.Left)
+                { RoutedEvent = System.Windows.Input.Mouse.PreviewMouseDownEvent });
+            monthly.UpdateLayout();
+        }
+        ClickBox(0);
+        ClickBox(1);
+        Check(monthlyRows.SelectedItems.Count == 2, "Checkbox lost previous row.");
+        ClickBox(0);
+        Check(monthlyRows.SelectedItems.Count == 1 && monthlyRows.SelectedItem == monthlyRows.Items[1], "Checkbox deselection failed.");
+        monthlyRows.SelectAll();
+        Check(((System.Windows.Controls.Button)monthly.FindName("Separate")).IsEnabled &&
+            !((System.Windows.Controls.Button)monthly.FindName("Merge")).IsEnabled, "Incorrect draft actions.");
+        var sampleDraft = new InvoiceDraft { OwnCompanyId = 1, PartnerId = 1, PaymentMethodId = 1,
+            PeriodStart = november, PeriodEnd = endOfMonth, IssueDate = november.AddDays(24),
+            DueDate = november.AddDays(32), Continuous = true, Lines = [new DraftLine {
+                Name = "Porta", Unit = "hó", Price = 127000, Quantity = 1, DefaultVat = "27" }] };
+        var draftWindow = new TFM_ACCOUNTING.Desktop.Views.DraftEditor(new DraftService(new RejectingFactory()),
+            sampleDraft, monthlyData, new([sampleDraft], [new(1,"Átutalás")], [new() { OwnCompanyId = 1, EffectiveFrom = november }]));
+        draftWindow.Measure(new Size(1020,730));
+        draftWindow.Arrange(new Rect(0,0,1020,730));
+        draftWindow.UpdateLayout();
+        Check(((System.Windows.Controls.DatePicker)draftWindow.FindName("Performance")).SelectedDate ==
+            november.AddDays(32).ToDateTime(TimeOnly.MinValue), "Draft editor performance date failed.");
+        var noteBox = (System.Windows.Controls.TextBox)draftWindow.FindName("Notes");
+        Check(noteBox.Text == "Számviteli teljesítés 2026 november", "Initial accounting note failed.");
+        noteBox.AppendText(Environment.NewLine + "Kézi szöveg");
+        var move = (System.Windows.Controls.Button)draftWindow.FindName("NextMonth");
+        move.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(noteBox.Text == "Számviteli teljesítés 2026 december" + Environment.NewLine + "Kézi szöveg", "Period change lost note.");
+        var duePicker = (System.Windows.Controls.DatePicker)draftWindow.FindName("Due");
+        duePicker.SelectedDate = new DateTime(2026, 12, 10);
+        Check(((System.Windows.Controls.DatePicker)draftWindow.FindName("Performance")).SelectedDate == duePicker.SelectedDate,
+            "Continuous date did not follow deadline.");
+        Check(string.IsNullOrEmpty(((System.Windows.Controls.TextBlock)draftWindow.FindName("DateWarning")).Text),
+            "Unexpected issue date warning.");
+        var lineInput = new TFM_ACCOUNTING.Desktop.Views.DraftEditor.LineInput(sampleDraft.Lines.Single()) { Notes = "Sor" };
+        Check(lineInput.TryRead(out var editedLine) && editedLine.Notes == "Sor", "Line note missing.");
+        draftWindow.Close();
+        Check(monthlyRows.Items.Count == 2, "Monthly list not populated.");
+        ((System.Windows.Controls.ComboBox)monthly.FindName("Buyer")).SelectedValue = 2;
+        Check(monthlyRows.Items.Count == 1 && ((MonthlySuggestion)monthlyRows.Items[0]).Buyer.Id == 2, "Buyer filter failed.");
+        var nextMonth = (System.Windows.Controls.Button)monthly.FindName("Next");
+        nextMonth.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(monthlyRows.Items.Count == 0, "Future item visible without preview.");
+        var previewToggle = (System.Windows.Controls.CheckBox)monthly.FindName("Preview");
+        previewToggle.IsChecked = true;
+        previewToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(monthlyRows.Items.Count == 1, "Upcoming preview failed.");
+        var catalog = new TFM_ACCOUNTING.Desktop.Views.CatalogView();
+        var kind = (System.Windows.Controls.ComboBox)catalog.FindName("Kind");
+        Check(((FrameworkElement)catalog.FindName("Regular")).Visibility == Visibility.Collapsed, "Ad hoc fields incorrect.");
+        kind.SelectedIndex = 1;
+        catalog.Measure(new Size(1200,800));
+        catalog.Arrange(new Rect(0,0,1200,800));
+        catalog.UpdateLayout();
+        Check(((FrameworkElement)catalog.FindName("Regular")).Visibility == Visibility.Visible, "Recurring fields hidden.");
         var window = new TFM_ACCOUNTING.Desktop.MainWindow();
         var shell = (FrameworkElement)window.Content;
         var obligations = (TFM_ACCOUNTING.Desktop.Views.ObligationsView)window.FindName("ObligationsView");
@@ -165,7 +274,7 @@ renderThread.SetApartmentState(ApartmentState.STA);
 renderThread.Start();
 renderThread.Join();
 if (renderError is not null) throw new Exception("WPF rendering failed.", renderError);
-Console.WriteLine("PASS: twelve-table SQL model, seeds, foreign keys, uniqueness, rowversions, response, validation, settings navigation, attachment types.");
+Console.WriteLine("PASS: eighteen-table SQL model, drafts, service catalog, VAT history and invoice issuer validation, seeds, foreign keys, uniqueness, rowversions, response, validation, settings navigation, attachment types.");
 
 if (!args.Contains("--integration")) return;
 
@@ -217,6 +326,25 @@ try
     await OwnCompanyChecks.IntegrationAsync(factory);
     await PartnerChecks.IntegrationAsync(factory);
     await ObligationChecks.RunAsync(factory);
+    var catalogService = new ServiceCatalog(factory);
+    var choices = (await catalogService.LoadAsync()).Data!;
+    var createdItem = (await catalogService.SaveAsync(regular with {
+        CompanyId = choices.Companies.First(x => x.Active).Id, PartnerId = choices.Partners.First(x => x.Active).Id })).Data!;
+    Check((await catalogService.SaveAsync(template)).IsSuccess, "Ad hoc service creation failed.");
+    var changedItem = (await catalogService.SaveAsync(createdItem with {
+        Rates = [new(november, 1300000)], Periods = [new(november, null)] })).Data!;
+    Check(changedItem.MonthlyGross(november) == 1300000 &&
+        (await catalogService.SaveAsync(createdItem)).ErrorCode == ErrorCode.ConcurrencyConflict,
+        "Service history update or stale version check failed.");
+    var draftService = new DraftService(factory);
+    setup.CompanyVatPeriods.Add(new CompanyVatPeriod { OwnCompanyId = changedItem.CompanyId!.Value, EffectiveFrom = november, IsExempt = true });
+    await setup.SaveChangesAsync();
+    var sources = MonthlySuggestion.Build((await catalogService.LoadAsync()).Data!, november, endOfMonth);
+    Check((await draftService.CreateAsync(sources, false)).IsSuccess, "Draft creation failed.");
+    Check(!(await draftService.CreateAsync(sources, false)).IsSuccess, "Duplicate draft accepted.");
+    var stored = (await draftService.LoadAsync()).Data!.Items.Single();
+    Check(stored.Lines.Single().VatCode == "AAM" && (await draftService.ChangeAsync(stored, null)).IsSuccess &&
+        (await draftService.CreateAsync(sources, false)).IsSuccess, "Draft release failed.");
     Console.WriteLine("PASS: LocalDB integration for all six groups: create, rename, duplicates, stale versions, behavior protection, deactivate/reactivate, search and custom-type FK.");
 }
 finally

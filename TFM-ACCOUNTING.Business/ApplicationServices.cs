@@ -17,6 +17,9 @@ public sealed class ApplicationServices
         Obligations = new ObligationService(factory);
         AttachmentFolder = new AttachmentFolderSettings();
         Attachments = new AttachmentService(factory, AttachmentFolder);
+        Drafts = new Services.DraftService(factory);
+        Catalog = new Services.ServiceCatalog(factory);
+        CompanyBilling = new CompanyBillingService(factory);
         OwnCompanies = new OwnCompanyService(factory);
         Partners = new PartnerService(factory);
         Settings = new SettingsServiceFactory(factory);
@@ -29,6 +32,9 @@ public sealed class ApplicationServices
     public ObligationService Obligations { get; }
     public AttachmentFolderSettings AttachmentFolder { get; }
     public AttachmentService Attachments { get; }
+    public Services.DraftService Drafts { get; }
+    public Services.ServiceCatalog Catalog { get; }
+    public CompanyBillingService CompanyBilling { get; }
     public IOwnCompanyService OwnCompanies { get; }
     public IPartnerService Partners { get; }
     public SettingsServiceFactory Settings { get; }

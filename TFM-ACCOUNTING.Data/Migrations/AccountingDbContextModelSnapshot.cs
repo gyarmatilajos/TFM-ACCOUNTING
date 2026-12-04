@@ -87,6 +87,120 @@ namespace TFM_ACCOUNTING.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.BillingServiceItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool?>("Continuous")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool?>("Daily")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal?>("GrossPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("InvoiceName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int?>("OwnCompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PartnerId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PaymentDays")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Recurring")
+                        .HasColumnType("bit");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int?>("SuggestionDay")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Unit")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("VatCode")
+                        .HasMaxLength(15)
+                        .HasColumnType("nvarchar(15)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnCompanyId");
+
+                    b.HasIndex("PartnerId");
+
+                    b.ToTable("BillingServices", t =>
+                        {
+                            t.HasCheckConstraint("CK_Service_Kind", "([Recurring] = 0 AND OwnCompanyId IS NULL AND PartnerId IS NULL AND InvoiceName IS NULL\n AND SuggestionDay IS NULL AND PaymentDays IS NULL AND Continuous IS NULL AND Daily IS NULL AND (GrossPrice IS NULL OR GrossPrice > 0))\nOR ([Recurring] = 1 AND OwnCompanyId IS NOT NULL AND PartnerId IS NOT NULL\n AND InvoiceName IS NOT NULL AND Daily IS NOT NULL AND [Unit] IS NOT NULL\n AND SuggestionDay IS NOT NULL AND SuggestionDay BETWEEN 1 AND 31\n AND PaymentDays IS NOT NULL AND PaymentDays >= 0 AND Continuous IS NOT NULL AND VatCode IS NOT NULL AND GrossPrice IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.CompanyVatPeriod", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsExempt")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("OwnCompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnCompanyId", "EffectiveFrom")
+                        .IsUnique();
+
+                    b.ToTable("CompanyVatPeriods");
+                });
+
             modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.CostCategory", b =>
                 {
                     b.Property<int>("Id")
@@ -127,6 +241,86 @@ namespace TFM_ACCOUNTING.Data.Migrations
                     b.ToTable("CostCategories", null, t =>
                         {
                             t.HasCheckConstraint("CK_CostCategories_Name", "LEN(LTRIM(RTRIM([Name]))) > 0");
+                        });
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.DraftLine", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("DefaultVat")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("nvarchar(15)");
+
+                    b.Property<decimal>("Gross")
+                        .HasPrecision(20, 2)
+                        .HasColumnType("decimal(20,2)");
+
+                    b.Property<string>("Intervals")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("InvoiceDraftId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<decimal>("Net")
+                        .HasPrecision(20, 2)
+                        .HasColumnType("decimal(20,2)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("ServiceId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("SourceMonth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("VatCode")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("nvarchar(15)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvoiceDraftId");
+
+                    b.HasIndex("ServiceId", "SourceMonth")
+                        .IsUnique();
+
+                    b.ToTable("DraftLines", t =>
+                        {
+                            t.HasCheckConstraint("CK_DraftLine", "DAY(SourceMonth) = 1 AND Quantity > 0 AND Price > 0 AND Gross > 0");
                         });
                 });
 
@@ -186,6 +380,71 @@ namespace TFM_ACCOUNTING.Data.Migrations
                     b.ToTable("InvoiceDetails", null, t =>
                         {
                             t.HasCheckConstraint("CK_InvoiceDetails_Number", "LEN(LTRIM(RTRIM([InvoiceNumber]))) > 0");
+                        });
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.InvoiceDraft", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Continuous")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly>("DueDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("IssueDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int>("OwnCompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PartnerId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PaymentMethodId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("PerformanceDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("PeriodEnd")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("PeriodStart")
+                        .HasColumnType("date");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnCompanyId");
+
+                    b.HasIndex("PartnerId");
+
+                    b.HasIndex("PaymentMethodId");
+
+                    b.ToTable("InvoiceDrafts", t =>
+                        {
+                            t.HasCheckConstraint("CK_DraftPeriod", "PeriodStart <= PeriodEnd");
                         });
                 });
 
@@ -872,6 +1131,57 @@ namespace TFM_ACCOUNTING.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.ServicePeriod", b =>
+                {
+                    b.Property<int>("ServiceId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("Start")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("End")
+                        .HasColumnType("date");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("ServiceId", "Start");
+
+                    b.ToTable("ServicePeriod", t =>
+                        {
+                            t.HasCheckConstraint("CK_ServicePeriod", "[End] IS NULL OR [End] >= [Start]");
+                        });
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.ServiceRate", b =>
+                {
+                    b.Property<int>("ServiceId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("FromMonth")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Gross")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("ServiceId", "FromMonth");
+
+                    b.ToTable("ServiceRate", t =>
+                        {
+                            t.HasCheckConstraint("CK_ServiceRate", "DAY(FromMonth) = 1 AND Gross > 0");
+                        });
+                });
+
             modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.SettlementType", b =>
                 {
                     b.Property<int>("Id")
@@ -962,6 +1272,47 @@ namespace TFM_ACCOUNTING.Data.Migrations
                     b.Navigation("Obligation");
                 });
 
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.BillingServiceItem", b =>
+                {
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.OwnCompany", "OwnCompany")
+                        .WithMany()
+                        .HasForeignKey("OwnCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.Partner", "Partner")
+                        .WithMany()
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("OwnCompany");
+
+                    b.Navigation("Partner");
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.CompanyVatPeriod", b =>
+                {
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.OwnCompany", null)
+                        .WithMany()
+                        .HasForeignKey("OwnCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.DraftLine", b =>
+                {
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.InvoiceDraft", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("InvoiceDraftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.BillingServiceItem", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.InvoiceDetails", b =>
                 {
                     b.HasOne("TFM_ACCOUNTING.Data.Entities.InvoiceType", "InvoiceType")
@@ -980,6 +1331,27 @@ namespace TFM_ACCOUNTING.Data.Migrations
                     b.Navigation("InvoiceType");
 
                     b.Navigation("Obligation");
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.InvoiceDraft", b =>
+                {
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.OwnCompany", null)
+                        .WithMany()
+                        .HasForeignKey("OwnCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.Partner", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.PaymentMethod", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentMethodId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.Obligation", b =>
@@ -1065,6 +1437,36 @@ namespace TFM_ACCOUNTING.Data.Migrations
                     b.Navigation("PaymentMethod");
 
                     b.Navigation("SettlementType");
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.ServicePeriod", b =>
+                {
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.BillingServiceItem", null)
+                        .WithMany("Periods")
+                        .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.ServiceRate", b =>
+                {
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.BillingServiceItem", null)
+                        .WithMany("Rates")
+                        .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.BillingServiceItem", b =>
+                {
+                    b.Navigation("Periods");
+
+                    b.Navigation("Rates");
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.InvoiceDraft", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.Obligation", b =>

@@ -95,6 +95,7 @@ public sealed class OwnCompaniesViewModel : INotifyPropertyChanged
     }
     public bool IsIdle => !IsBusy;
     public string Message { get => message; private set { message = value; Changed(); } }
+    public OwnCompanyDetails? SavedCompany => editing;
     public string EditorTitle => editing is null ? "Új saját cég" : "Cég szerkesztése";
     public string ToggleActiveText => editing?.IsActive == true ? "Inaktiválás" : "Újraaktiválás";
     public string PageText => $"{page}. oldal / {Math.Max(1, (totalCount + 24) / 25)} • {totalCount} cég";

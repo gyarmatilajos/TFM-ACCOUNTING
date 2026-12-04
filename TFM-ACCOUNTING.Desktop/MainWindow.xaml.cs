@@ -21,7 +21,10 @@ public partial class MainWindow : Window
         InitializeComponent();
         try
         {
-            var services = new ApplicationServices();
+            var services = new ApplicationServices(AzureDeployment.ReadConnectionString());
+            Outgoing.Drafts = services.Drafts;
+            Outgoing.Service = services.Catalog;
+            Catalog.Service = services.Catalog;
             ObligationsView.Service = services.Obligations;
             ObligationsView.Attachments = services.Attachments;
             SettingsView.AttachmentFolder = services.AttachmentFolder;
@@ -34,6 +37,7 @@ public partial class MainWindow : Window
                 dialog.ShowDialog();
                 return dialog.Decision;
             });
+            CompaniesView.Billing = services.CompanyBilling;
             CompaniesView.DataContext = companies;
             PartnersView.DataContext = partners;
             SettingsView.DataContext = settings;
@@ -41,10 +45,12 @@ public partial class MainWindow : Window
             Loaded += async (_, _) => await ObligationsView.InitializeAsync();
             Closing += (_, e) => { if (!MayLeaveCurrentPage()) e.Cancel = true; };
         }
-        catch (ArgumentException)
+        catch (Exception e) when (e is AzureCredentialException or ArgumentException or System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            DatabaseLabel.Text = "Hibás adatbázis-kapcsolat. Ellenőrizd a TFM_ACCOUNTING_CONNECTION_STRING beállítást.";
-            ObligationsView.IsEnabled = CompaniesView.IsEnabled = PartnersView.IsEnabled = SettingsView.IsEnabled = false;
+            DatabaseLabel.Text = e is AzureCredentialException
+                ? e.Message
+                : "Hibás adatbázis-beállítás. Ellenőrizd az azure-database.json fájlt vagy a fejlesztői kapcsolatbeállítást.";
+            OutgoingButton.IsEnabled = Catalog.IsEnabled = ObligationsView.IsEnabled = CompaniesView.IsEnabled = PartnersView.IsEnabled = SettingsView.IsEnabled = false;
         }
     }
 
@@ -108,9 +114,29 @@ public partial class MainWindow : Window
         else if (partners is not null) await partners.ReloadTypesAsync();
     }
 
+    private async void ShowOutgoing(object sender, RoutedEventArgs e)
+    {
+        if (currentPage == "outgoing" || !MayLeaveCurrentPage()) return;
+        currentPage = "outgoing";
+        ObligationsView.Visibility = CompaniesView.Visibility = PartnersView.Visibility = SettingsView.Visibility = Visibility.Collapsed;
+        UpdateNavigation();
+        await Outgoing.ReloadAsync();
+    }
+
+    private async void ShowCatalog(object sender, RoutedEventArgs e)
+    {
+        if (currentPage == "catalog" || !MayLeaveCurrentPage()) return;
+        currentPage = "catalog";
+        ObligationsView.Visibility = CompaniesView.Visibility = PartnersView.Visibility = SettingsView.Visibility = Visibility.Collapsed;
+        UpdateNavigation();
+        await Catalog.ReloadAsync();
+    }
+
     private bool MayLeaveCurrentPage() => currentPage switch
     {
         "obligations" => !ObligationsView.IsBusy,
+        "outgoing" => Outgoing.IsEnabled,
+        "catalog" => Catalog.MayLeave(),
         "companies" => companies?.MayLeave() ?? true,
         "partners" => partners?.MayLeave() ?? true,
         _ => settings?.IsBusy != true
@@ -120,6 +146,10 @@ public partial class MainWindow : Window
     {
         static void Highlight(Button button, bool selected) =>
             button.SetValue(System.Windows.Controls.Primitives.Selector.IsSelectedProperty, selected);
+        Highlight(OutgoingButton, currentPage == "outgoing");
+        Outgoing.Visibility = currentPage == "outgoing" ? Visibility.Visible : Visibility.Collapsed;
+        Highlight(CatalogButton, currentPage == "catalog");
+        Catalog.Visibility = currentPage == "catalog" ? Visibility.Visible : Visibility.Collapsed;
         Highlight(CompaniesButton, currentPage == "companies");
         Highlight(ObligationsButton, currentPage == "obligations");
         Highlight(PartnersButton, currentPage == "partners");

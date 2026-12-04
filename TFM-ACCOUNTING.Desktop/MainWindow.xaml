@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:TFM_ACCOUNTING.Desktop.Views"
-        Title="TFM Accounting" Height="900" Width="1440" MinHeight="720" MinWidth="1200"
+        Title="TFM Accounting" Icon="Assets/TfmAccounting.ico" Height="900" Width="1440" MinHeight="720" MinWidth="1200"
         Background="{StaticResource Workspace}" Foreground="{StaticResource Ink}" FontFamily="Segoe UI" FontSize="14">
     <Grid Background="{StaticResource Workspace}">
         <Grid.ColumnDefinitions><ColumnDefinition Width="204" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -33,6 +33,12 @@
                     <Button x:Name="ObligationsButton" Style="{StaticResource NavigationButton}" Click="ShowObligations">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7C3;" Style="{StaticResource Icon}" Margin="0,0,13,0"/><TextBlock Text="Tételek"/></StackPanel>
                     </Button>
+                    <Button x:Name="OutgoingButton" Style="{StaticResource NavigationButton}" Click="ShowOutgoing">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" Margin="0,0,13,0"/><TextBlock Text="Kimenő számlák"/></StackPanel>
+                    </Button>
+                    <Button x:Name="CatalogButton" Style="{StaticResource NavigationButton}" Click="ShowCatalog">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" Style="{StaticResource Icon}" Margin="0,0,13,0"/><TextBlock Text="Szolgáltatások"/></StackPanel>
+                    </Button>
                     <Button x:Name="CompaniesButton" Style="{StaticResource NavigationButton}" Click="ShowCompanies">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEC06;" Style="{StaticResource Icon}" Margin="0,0,13,0"/><TextBlock Text="Saját cégek"/></StackPanel>
                     </Button>
@@ -49,6 +55,8 @@
             <Grid>
                 <views:ObligationsView x:Name="ObligationsView" />
                 <views:OwnCompaniesView x:Name="CompaniesView" Visibility="Collapsed" />
+                <views:MonthlyView x:Name="Outgoing" Visibility="Collapsed"/>
+                <views:CatalogView x:Name="Catalog" Visibility="Collapsed"/>
                 <views:PartnersView x:Name="PartnersView" Visibility="Collapsed" />
                 <views:SettingsView x:Name="SettingsView" Visibility="Collapsed" />
             </Grid>
