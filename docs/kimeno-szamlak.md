@@ -109,3 +109,10 @@ A Piszkozatok fülön dupla kattintással vagy a Szerkesztés gombbal nyitható 
 A szolgáltatás és a piszkozat meglévő `Continuous` mezőjének felirata Folyamatos teljesítés. Az új `DraftLineNotes` migráció a tételenkénti, legfeljebb 2000 karakteres megjegyzést tárolja. A számla és a tételek megjegyzése egymástól független.
 
 Folyamatos teljesítéskor a piszkozat megjegyzése az elszámolási időszakot követi, például „Számviteli teljesítés 2026 december”. Több hónapnál a kezdő és a záró hónap is szerepel. A program az automatikus első sort frissíti, a külön sorban hozzáírt szöveget megőrzi. A kézzel átírt megjegyzés elsőbbséget élvez. Az időszak naptárai mellett az előző, a teljes és a következő hónap is választható. Az időszak szerkesztése a fejadatot módosítja, az ajánlás eredeti hónapját, a mennyiséget és a díjat a program megtartja.
+A Saját cégek számlázási beállításaiban a számlaelőtag, a bank neve és a bankszámlaszám külön menthető. A mezők cégenként az adatbázisban tárolódnak, RowVersion-védelemmel. A CompanyInvoiceSettings migráció szükséges. A meglévő cégek üres mezőkkel indulnak. Az előtagot előzetesen a Számlázz.hu felületén kell létrehozni.
+
+### PDF-fájlnevek
+
+A PDF neve a számlán szereplő partnernévből, a számla sorszámából és a teljesítési dátum magyar év–hónap értékéből áll. A forma `Partner neve - Számla sorszáma - év hónap.pdf`, például `Átrium - P-2026-1 - 2026 november.pdf`.
+
+A fájlnév hónapját a végleges számla teljesítési dátuma határozza meg. Novemberi elszámolási időszak és december 3-i teljesítés esetén a fájlnév vége `2026 december.pdf`. Az ékezeteket megőrizzük, a Windows-fájlnevekben tiltott karaktereket biztonságos karakterre cseréljük. A relatív útvonalat mentéskor eltároljuk, így későbbi partnernév-változás után is megtalálható a dokumentum. A PDF-pótlás a már eltárolt útvonalat használja.

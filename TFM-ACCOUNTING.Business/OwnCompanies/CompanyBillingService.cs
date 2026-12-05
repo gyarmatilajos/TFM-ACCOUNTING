@@ -19,6 +19,45 @@ public sealed record VatHistory(IReadOnlyList<VatChange> Changes)
 
 public sealed class CompanyBillingService(IDbContextFactory<AccountingDbContext> factory)
 {
+    public async Task<Response<CompanyInvoiceSettings>> InvoiceSettingsAsync(OwnCompanyDetails company,
+        CompanyInvoiceSettings? input = null)
+    {
+        if (input != null && (input.Prefix?.Length > 50 || input.BankName?.Length > 100 ||
+            input.BankAccount?.Length > 50))
+            return Response<CompanyInvoiceSettings>.Failure(ErrorCode.Validation, "Túl hosszú előtag vagy bankadat.");
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var valid = await db.OwnCompanies.AnyAsync(x => x.Id == company.Id && x.TaxNumber == company.TaxNumber);
+            if (!valid) return Response<CompanyInvoiceSettings>.Failure(ErrorCode.ConcurrencyConflict, "Nyisd meg újra a céget.");
+            var row = await db.Set<CompanyInvoiceSettings>().SingleOrDefaultAsync(x => x.OwnCompanyId == company.Id);
+            if (input == null) return Response<CompanyInvoiceSettings>.Success(row ?? new() { OwnCompanyId = company.Id });
+            if (row == null)
+            {
+                if (input.RowVersion.Length != 0) return SettingsConflict();
+                row = new() { OwnCompanyId = company.Id };
+                db.Add(row);
+            }
+            else if (!row.RowVersion.SequenceEqual(input.RowVersion)) return SettingsConflict();
+            row.Prefix = string.IsNullOrWhiteSpace(input.Prefix) ? null : input.Prefix.Trim();
+            row.BankName = string.IsNullOrWhiteSpace(input.BankName) ? null : input.BankName.Trim();
+            row.BankAccount = string.IsNullOrWhiteSpace(input.BankAccount) ? null : input.BankAccount.Trim();
+            await db.SaveChangesAsync();
+            return Response<CompanyInvoiceSettings>.Success(row);
+        }
+        catch (DbUpdateConcurrencyException) { return SettingsConflict(); }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        { return SettingsConflict(); }
+        catch (Exception ex) when (ex is SqlException or DbUpdateException or TimeoutException)
+        {
+            return Response<CompanyInvoiceSettings>.Failure(ErrorCode.DatabaseUnavailable,
+                "A számlázási beállítások nem érhetők el. Ellenőrizd a migrációt.");
+        }
+    }
+
+    private static Response<CompanyInvoiceSettings> SettingsConflict() =>
+        Response<CompanyInvoiceSettings>.Failure(ErrorCode.ConcurrencyConflict,
+            "A beállításokat másik kliens módosította. Nyisd meg újra az ablakot.");
     public Task<Response<VatHistory>> LoadAsync(OwnCompanyDetails company) => ExecuteAsync(company, null, null);
 
     public Task<Response<VatHistory>> SaveAsync(OwnCompanyDetails company, VatHistory original,

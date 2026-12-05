@@ -11,6 +11,7 @@ public partial class CompanyBillingWindow : Window
     private readonly OwnCompanyDetails company;
     private readonly string target;
     private VatHistory? history;
+    private TFM_ACCOUNTING.Data.Entities.CompanyInvoiceSettings? invoiceSettings;
 
     public CompanyBillingWindow(CompanyBillingService service, OwnCompanyDetails company)
     {
@@ -25,8 +26,38 @@ public partial class CompanyBillingWindow : Window
         Closing += (_, e) => e.Cancel = !Form.IsEnabled;
     }
 
-    private async void LoadHistory(object sender, RoutedEventArgs e) =>
+    private async void LoadHistory(object sender, RoutedEventArgs e)
+    {
         await UpdateHistory(() => service.LoadAsync(company), "");
+        Form.IsEnabled = false;
+        try
+        {
+            var response = await service.InvoiceSettingsAsync(company);
+            invoiceSettings = response.Data;
+            if (invoiceSettings == null) { Feedback.Text = response.Message; return; }
+            Prefix.Text = invoiceSettings.Prefix;
+            BankName.Text = invoiceSettings.BankName;
+            BankAccount.Text = invoiceSettings.BankAccount;
+        }
+        finally { Form.IsEnabled = true; }
+    }
+
+    private async void SaveSettings(object sender, RoutedEventArgs e)
+    {
+        if (invoiceSettings == null) { Feedback.Text = "Nyisd meg újra az ablakot a beállítások betöltéséhez."; return; }
+        Form.IsEnabled = false;
+        try
+        {
+            var response = await service.InvoiceSettingsAsync(company, new()
+            {
+                RowVersion = invoiceSettings.RowVersion, Prefix = Prefix.Text,
+                BankName = BankName.Text, BankAccount = BankAccount.Text
+            });
+            if (response.IsSuccess) invoiceSettings = response.Data;
+            Feedback.Text = response.IsSuccess ? "A számlázási adatokat mentettük." : response.Message;
+        }
+        finally { Form.IsEnabled = true; }
+    }
 
     private async Task UpdateHistory(Func<Task<Response<VatHistory>>> operation, string success)
     {

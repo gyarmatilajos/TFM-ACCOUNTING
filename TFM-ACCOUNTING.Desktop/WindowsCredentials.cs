@@ -21,7 +21,7 @@ internal static class WindowsCredentials
                 Type = 1, TargetName = target, UserName = name, Persist = 2,
                 SecretSize = checked((uint)key.Length * 2), Secret = secret
             };
-            return CredWrite(ref credential, 0);
+            return CredWrite(ref credential, 0) && Exists(target);
         }
         finally { Marshal.ZeroFreeCoTaskMemUnicode(secret); }
     }
@@ -37,7 +37,7 @@ internal static class WindowsCredentials
     [DllImport("advapi32.dll")]
     internal static extern void CredFree(IntPtr credential);
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     internal struct WindowsCredential
     {
         public uint Flags;

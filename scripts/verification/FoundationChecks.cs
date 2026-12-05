@@ -22,7 +22,7 @@ static void Check(bool condition, string message)
 using var modelDb = new AccountingDbContext(new DbContextOptionsBuilder<AccountingDbContext>()
     .UseSqlServer("Server=(localdb)\\MSSQLLocalDB;Database=TFM_ModelVerification;Trusted_Connection=True").Options);
 var entities = modelDb.Model.GetEntityTypes().ToArray();
-Check(entities.Length == 18, "Expected eighteen entities including VAT history.");
+Check(entities.Length == 19, "Expected nineteen entities including VAT history.");
 Check(entities.All(x => x.FindProperty("RowVersion") is { IsConcurrencyToken: true }), "Missing concurrency protection.");
 Check(entities.SelectMany(x => x.GetForeignKeys()).All(x => x.DeleteBehavior == DeleteBehavior.Restrict), "Unexpected cascade delete.");
 Check(entities.SelectMany(x => x.GetProperties()).All(x => !x.IsShadowProperty() && !x.ClrType.IsEnum), "Unexpected shadow/enum property.");
@@ -44,7 +44,7 @@ foreach (var type in new[] { typeof(PartnerType), typeof(ObligationType), typeof
 var invoice = modelDb.Model.FindEntityType(typeof(InvoiceDetails))!;
 Check(invoice.GetIndexes().Any(x => x.IsUnique && x.Properties.Select(p => p.Name).SequenceEqual(new[] { "OwnCompanyId", "PartnerId", "InvoiceNumber" })), "Missing invoice uniqueness.");
 var sql = modelDb.Database.GenerateCreateScript();
-Check(Regex.Matches(sql, "CREATE TABLE").Count == 18, "Expected eighteen SQL tables.");
+Check(Regex.Matches(sql, "CREATE TABLE").Count == 19, "Expected nineteen SQL tables.");
 Check(!sql.Contains("[ObligationType] IN") && !sql.Contains("[SettlementType] ="), "Hardcoded enum constraints remain.");
 Directory.CreateDirectory("docs");
 File.WriteAllText("docs/database-schema.sql", sql);
@@ -274,7 +274,7 @@ renderThread.SetApartmentState(ApartmentState.STA);
 renderThread.Start();
 renderThread.Join();
 if (renderError is not null) throw new Exception("WPF rendering failed.", renderError);
-Console.WriteLine("PASS: eighteen-table SQL model, drafts, service catalog, VAT history and invoice issuer validation, seeds, foreign keys, uniqueness, rowversions, response, validation, settings navigation, attachment types.");
+Console.WriteLine("PASS: nineteen-table SQL model, drafts, service catalog, VAT history and invoice issuer validation, seeds, foreign keys, uniqueness, rowversions, response, validation, settings navigation, attachment types.");
 
 if (!args.Contains("--integration")) return;
 

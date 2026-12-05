@@ -54,6 +54,20 @@
                 </Border>
                 <Border Style="{StaticResource Card}" Padding="18" Margin="0,14,0,0">
                     <StackPanel>
+                        <TextBlock Text="Számlázási adatok" FontSize="18" FontWeight="SemiBold"/>
+                        <TextBlock Text="Számlaelőtag" Margin="0,12,0,4"/>
+                        <TextBox x:Name="Prefix" Style="{StaticResource AccountingInput}" MaxLength="50" Padding="9,7"/>
+                        <TextBlock Text="A Számlázz.hu felületén létrehozott előtag." Foreground="{StaticResource MutedInk}" Margin="0,3,0,8"/>
+                        <TextBlock Text="Bank neve"/>
+                        <TextBox x:Name="BankName" Style="{StaticResource AccountingInput}" MaxLength="100" Padding="9,7" Margin="0,4,0,10"/>
+                        <TextBlock Text="Bankszámlaszám"/>
+                        <TextBox x:Name="BankAccount" Style="{StaticResource AccountingInput}" MaxLength="50" Padding="9,7" Margin="0,4,0,12"/>
+                        <Button Content="Számlázási adatok mentése" Click="SaveSettings" Style="{StaticResource PrimaryButton}"
+                            HorizontalAlignment="Right" ui:AccountingUi.Glyph="&#xE74E;"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Padding="18" Margin="0,14,0,0">
+                    <StackPanel>
                         <TextBlock Text="Számla Agent" FontSize="18" FontWeight="SemiBold"/>
                         <TextBlock x:Name="KeyStatus" Margin="0,4,0,12" Foreground="{StaticResource MutedInk}" TextWrapping="Wrap"/>
                         <TextBlock Text="Agent-kulcs"/>

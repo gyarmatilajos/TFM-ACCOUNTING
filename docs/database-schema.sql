@@ -116,6 +116,18 @@ CREATE TABLE [SettlementTypes] (
 GO
 
 
+CREATE TABLE [CompanyInvoiceSettings] (
+    [OwnCompanyId] int NOT NULL,
+    [Prefix] nvarchar(50) NULL,
+    [BankName] nvarchar(100) NULL,
+    [BankAccount] nvarchar(50) NULL,
+    [RowVersion] rowversion NOT NULL,
+    CONSTRAINT [PK_CompanyInvoiceSettings] PRIMARY KEY ([OwnCompanyId]),
+    CONSTRAINT [FK_CompanyInvoiceSettings_OwnCompanies_OwnCompanyId] FOREIGN KEY ([OwnCompanyId]) REFERENCES [OwnCompanies] ([Id]) ON DELETE NO ACTION
+);
+GO
+
+
 CREATE TABLE [CompanyVatPeriods] (
     [Id] int NOT NULL IDENTITY,
     [OwnCompanyId] int NOT NULL,

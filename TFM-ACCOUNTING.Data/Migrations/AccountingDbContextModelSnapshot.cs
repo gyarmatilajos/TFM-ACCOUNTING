@@ -164,6 +164,34 @@ namespace TFM_ACCOUNTING.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.CompanyInvoiceSettings", b =>
+                {
+                    b.Property<int>("OwnCompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("BankAccount")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Prefix")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("OwnCompanyId");
+
+                    b.ToTable("CompanyInvoiceSettings");
+                });
+
             modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.CompanyVatPeriod", b =>
                 {
                     b.Property<int>("Id")
@@ -1287,6 +1315,15 @@ namespace TFM_ACCOUNTING.Data.Migrations
                     b.Navigation("OwnCompany");
 
                     b.Navigation("Partner");
+                });
+
+            modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.CompanyInvoiceSettings", b =>
+                {
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.OwnCompany", null)
+                        .WithOne()
+                        .HasForeignKey("TFM_ACCOUNTING.Data.Entities.CompanyInvoiceSettings", "OwnCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.CompanyVatPeriod", b =>
