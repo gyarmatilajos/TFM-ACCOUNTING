@@ -12,10 +12,14 @@ public partial class MonthlyView : UserControl
     private DateOnly month = FirstOfMonth();
     private CatalogData? data;
     private MonthlySuggestion[] visible = [];
+    public InvoiceIssuingService? Issuing { get; set; }
+    public TFM_ACCOUNTING.Business.Attachments.AttachmentFolderSettings? Folder { get; set; }
+    public TFM_ACCOUNTING.Business.OwnCompanies.IOwnCompanyService? Companies { get; set; }
     public DraftService? Drafts { get; set; }
     private DraftList drafts = new([], [], []);
     private sealed record DraftRow(InvoiceDraft Draft, string Buyer, string Company)
     {
+        public string Identifier => Draft.InvoiceNumber ?? (Draft.ExternalId != null ? "Ellenőrzésre vár" : $"Piszkozat #{Draft.Id}");
         public decimal Gross => Draft.Lines.Sum(x => x.Gross);
     }
 
@@ -86,13 +90,13 @@ public partial class MonthlyView : UserControl
         Previous.IsEnabled = month > DateOnly.MinValue;
         Next.IsEnabled = month < new DateOnly(9999, 12, 1);
         if (data is null) return;
-        if (DraftsTab.IsChecked == true)
+        if (DraftsTab.IsChecked == true || InvoicesTab.IsChecked == true)
         {
             ShowDrafts(data);
             return;
         }
         var reserved = drafts.Items.SelectMany(x => x.Lines).Where(x => x.SourceMonth == month)
-            .Select(x => x.ServiceId).ToHashSet();
+            .Where(x => x.ServiceId.HasValue).Select(x => x.ServiceId!.Value).ToHashSet();
         var candidates = MonthlySuggestion.Build(data, month, DateOnly.FromDateTime(DateTime.Today))
             .Where(x => !reserved.Contains(x.Service.Id))
             .Where(x => (Company.SelectedValue is not int company || company == 0 || x.Company.Id == company)
@@ -125,21 +129,26 @@ public partial class MonthlyView : UserControl
 
     private void ShowDrafts(CatalogData catalog)
     {
-        var list = drafts.Items.Where(d => d.Lines.Any(l => l.SourceMonth == month) &&
+        var list = drafts.Items.Where(d => (InvoicesTab.IsChecked == true ? d.InvoiceNumber != null : d.InvoiceNumber == null) && d.Lines.Any(l => l.SourceMonth == month) &&
             (Company.SelectedValue is not int c || c == 0 || c == d.OwnCompanyId) &&
             (Buyer.SelectedValue is not int b || b == 0 || b == d.PartnerId))
             .Select(d => new DraftRow(d, catalog.Partners.FirstOrDefault(p => p.Id == d.PartnerId)?.Name ?? "–",
                 catalog.Companies.FirstOrDefault(c => c.Id == d.OwnCompanyId)?.Name ?? "–")).ToArray();
         DraftGrid.ItemsSource = list;
-        Empty.Text = list.Length == 0 ? "Erre a hónapra és szűrésre nincs piszkozat." : "";
+        var noun = InvoicesTab.IsChecked == true ? "számla" : "piszkozat";
+        Empty.Text = list.Length == 0 ? $"Erre a hónapra és szűrésre nincs {noun}." : "";
         Total.Text = $"Bruttó {list.Sum(x => x.Gross).ToString("#,0.##", Hu)} Ft";
-        Details.Text = $"{list.Length} piszkozat";
+        Details.Text = $"{list.Length} {noun}";
     }
 
     private void SwitchTab(object sender, RoutedEventArgs e)
     {
         Notice.Text = "";
-        var showDrafts = DraftsTab.IsChecked == true;
+        var invoices = InvoicesTab.IsChecked == true;
+        EditDraftButton.Visibility = DeleteDraftButton.Visibility = invoices ? Visibility.Collapsed : Visibility.Visible;
+        OpenPdfButton.Visibility = invoices ? Visibility.Visible : Visibility.Collapsed;
+        IssueButton.Content = invoices ? "PDF pótlása" : "Számla kiállítása";
+        var showDrafts = DraftsTab.IsChecked == true || invoices;
         DraftGrid.Visibility = DraftActions.Visibility = showDrafts ? Visibility.Visible : Visibility.Collapsed;
         Preview.Visibility = Rows.Visibility = CreateActions.Visibility = showDrafts ? Visibility.Collapsed : Visibility.Visible;
         RenderMonth();
@@ -185,9 +194,23 @@ public partial class MonthlyView : UserControl
         finally { IsEnabled = true; }
     }
 
+    private async void NewInvoice(object sender, RoutedEventArgs e)
+    {
+        if (Drafts is null || data is null) return;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var draft = new InvoiceDraft { IssueDate = today, DueDate = today.AddDays(8), PerformanceDate = today,
+            PeriodStart = month, PeriodEnd = month.AddDays(DateTime.DaysInMonth(month.Year, month.Month) - 1) };
+        if (new DraftEditor(Drafts, draft, data, drafts) { Owner = Window.GetWindow(this) }.ShowDialog() != true) return;
+        DraftsTab.IsChecked = true;
+        Company.SelectedValue = Buyer.SelectedValue = 0;
+        SwitchTab(sender, e);
+        await ReloadAsync();
+    }
     private async void OpenDraft(object sender, RoutedEventArgs e)
     {
         if (Drafts is null || data is null || DraftGrid.SelectedItem is not DraftRow row) return;
+        if (row.Draft.InvoiceNumber != null) { OpenPdf(sender, e); return; }
+        if (row.Draft.ExternalId != null) { Notice.Text = "A beküldött piszkozat zárolva van. Ellenőrizd a kiállítás eredményét."; return; }
         var window = new DraftEditor(Drafts, row.Draft, data, drafts) { Owner = Window.GetWindow(this) };
         if (window.ShowDialog() == true)
         {
@@ -196,6 +219,40 @@ public partial class MonthlyView : UserControl
         }
     }
 
+    private async void Issue(object sender, RoutedEventArgs e)
+    {
+        if (Issuing is null || Companies is null || Folder is null || DraftGrid.SelectedItem is not DraftRow row) return;
+        var company = (await Companies.GetAsync(row.Draft.OwnCompanyId)).Data;
+        if (company == null) { Notice.Text = "A cég nem érhető el."; return; }
+        var key = WindowsCredentials.ReadSecret("TFM Accounting/SzamlaAgent/" +
+            TFM_ACCOUNTING.Business.OwnCompanies.AgentVerification.NormalizeTaxNumber(company.TaxNumber));
+        var folder = Folder.Read();
+        if (key == null || string.IsNullOrWhiteSpace(folder.Data)) { Notice.Text = "Hiányzik az Agent-kulcs vagy a csatolmányok mappája."; return; }
+        if (row.Draft.ExternalId == null && !AccountingUi.Confirm(Window.GetWindow(this), "Számla kiállítása",
+            $"{company.Name} – {row.Buyer}\nBruttó {row.Gross:N2} Ft\nA beállított Számla Agent-fiókban számla készül. Folytatod?",
+            "Kiállítás", "\uE8A5", true)) return;
+        IsEnabled = false;
+        try
+        {
+            var result = await Issuing.IssueAsync(row.Draft, key, folder.Data);
+            await ReloadAsync();
+            Notice.Text = result.Message;
+        }
+        finally { IsEnabled = true; }
+    }
+
+    private void OpenPdf(object sender, RoutedEventArgs e)
+    {
+        if (DraftGrid.SelectedItem is not DraftRow row || row.Draft.PdfPath == null || Folder?.Read().Data is not string root)
+        { Notice.Text = "A PDF még nem lett mentve."; return; }
+        var path = System.IO.Path.GetFullPath(System.IO.Path.Combine(root, row.Draft.PdfPath));
+        if (!path.StartsWith(System.IO.Path.GetFullPath(root).TrimEnd(System.IO.Path.DirectorySeparatorChar) +
+            System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(path))
+        { Notice.Text = "A PDF nem érhető el. A kiállítás ellenőrzésével pótolható."; return; }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        { Notice.Text = "Nem sikerült megnyitni a PDF-et."; }
+    }
     private async void DeleteDraft(object sender, RoutedEventArgs e)
     {
         if (Drafts is null || DraftGrid.SelectedItem is not DraftRow row) return;

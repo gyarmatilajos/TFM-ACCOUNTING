@@ -4,6 +4,17 @@ namespace TFM_ACCOUNTING.Desktop;
 
 internal static class WindowsCredentials
 {
+    public static string? ReadSecret(string target)
+    {
+        if (!CredRead(target, 1, 0, out var pointer)) return null;
+        try
+        {
+            var credential = Marshal.PtrToStructure<WindowsCredential>(pointer);
+            return credential.SecretSize == 0 ? null : Marshal.PtrToStringUni(credential.Secret, checked((int)credential.SecretSize / 2));
+        }
+        finally { CredFree(pointer); }
+    }
+
     public static bool Exists(string target)
     {
         if (!CredRead(target, 1, 0, out var pointer)) return false;

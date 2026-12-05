@@ -116,3 +116,21 @@ A Saját cégek számlázási beállításaiban a számlaelőtag, a bank neve é
 A PDF neve a számlán szereplő partnernévből, a számla sorszámából és a teljesítési dátum magyar év–hónap értékéből áll. A forma `Partner neve - Számla sorszáma - év hónap.pdf`, például `Átrium - P-2026-1 - 2026 november.pdf`.
 
 A fájlnév hónapját a végleges számla teljesítési dátuma határozza meg. Novemberi elszámolási időszak és december 3-i teljesítés esetén a fájlnév vége `2026 december.pdf`. Az ékezeteket megőrizzük, a Windows-fájlnevekben tiltott karaktereket biztonságos karakterre cseréljük. A relatív útvonalat mentéskor eltároljuk, így későbbi partnernév-változás után is megtalálható a dokumentum. A PDF-pótlás a már eltárolt útvonalat használja.
+
+### Számla Agent-kiállítás
+
+Az InvoiceIssuing migráció a piszkozatnál tárolja a tartós külső azonosítót, a kulcs nélküli beküldési XML-t, a végleges számlaszámot, a lekérdezett XML-t és a PDF relatív útvonalát. A beküldés kezdetétől a tervezet zárolt, a szolgáltatás–hónap foglalás megmarad.
+
+A Piszkozatok fülön a kijelölt sor Kiállítás / Eredmény ellenőrzése művelete indítja a beküldést. A kezelő megerősíti a kibocsátót, a vevőt és a végösszeget. A kelte a mai nap legyen. A partner teljes címét, a céges áfastátuszt és banki adatokat a program ellenőrzi. A beküldés a piszkozat mentett teljesítési dátumát használja.
+
+Megszakadás után a program ugyanazon külső azonosítóval kizárólag lekérdezi az eredményt. Kifejezett Agent-elutasítás után a tervezet újra szerkeszthető. Ha a lekérdezés nem igazolja a kiállítást, a zárolás megmarad, és az eredményt a Számlázz.hu felületén is ellenőrizni kell. Az automatikus újrabeküldés későbbi döntést igényel.
+
+A Számlák fülön a kiállított bizonylat számlaszáma látható. Ugyanaz a művelet pótolja a PDF-et is. A mappa cégazonosító és teljesítési év szerint képződik, a fájlnév a vevő nevét, a számlaszámot és a teljesítési hónapot tartalmazza. A program papírszámlát kér, az e-mail-küldés kikapcsolt. A kulcsot az aktuális Windows-profilból olvassa. A funkciót elsőként a tesztfiókhoz beállított saját céggel kell kipróbálni.
+
+### Szabad számlakészítés és új tételsorok
+
+A FreeInvoiceLines migráció után az Új számla gomb ajánlás nélkül is létrehoz piszkozatot. A vevő az első mentéskor választható. A saját cég, fizetési mód, dátumok és megjegyzések ugyanabban a szerkesztőben kezelhetők.
+
+A szerkesztő aktív eseti szolgáltatásokból ajánl nevet, egységet, bruttó díjat és alapáfát. A hiányzó adatok kitöltendők. Az Egyedi tétel művelettel termék, eszköz vagy egyéb szabad megnevezés adható hozzá. A sorok módosíthatók és eltávolíthatók, legalább egy tétel szükséges a mentéshez. A kézi és az eseti sablonból másolt sor szolgáltatásfoglalás nélkül tárolódik. A havi ajánlásból származó sor megőrzi a forrásszolgáltatást és a forráshónapot. Eltávolítása felszabadítja az adott ajánlást.
+
+Az áfastátusz és a kiállítás ugyanazokat a szabályokat használja az ajánlásból és a szabadon létrehozott piszkozatnál.

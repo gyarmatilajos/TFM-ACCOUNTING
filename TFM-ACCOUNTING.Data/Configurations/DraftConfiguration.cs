@@ -8,6 +8,11 @@ internal sealed class DraftConfiguration : IEntityTypeConfiguration<InvoiceDraft
 {
     public void Configure(EntityTypeBuilder<InvoiceDraft> b)
     {
+        b.Property(x => x.ExternalId).HasMaxLength(64);
+        b.HasIndex(x => x.ExternalId).IsUnique().HasFilter("[ExternalId] IS NOT NULL");
+        b.Property(x => x.InvoiceNumber).HasMaxLength(100);
+        b.HasIndex(x => new { x.OwnCompanyId, x.InvoiceNumber }).IsUnique().HasFilter("[InvoiceNumber] IS NOT NULL");
+        b.Property(x => x.PdfPath).HasMaxLength(1000);
         b.HasOne<OwnCompany>().WithMany().HasForeignKey(x => x.OwnCompanyId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Partner>().WithMany().HasForeignKey(x => x.PartnerId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<PaymentMethod>().WithMany().HasForeignKey(x => x.PaymentMethodId).OnDelete(DeleteBehavior.Restrict);
@@ -20,7 +25,7 @@ internal sealed class DraftConfiguration : IEntityTypeConfiguration<InvoiceDraft
     public void Configure(EntityTypeBuilder<DraftLine> b)
     {
         b.HasOne<BillingServiceItem>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => new { x.ServiceId, x.SourceMonth }).IsUnique();
+        b.HasIndex(x => new { x.ServiceId, x.SourceMonth }).IsUnique().HasFilter("[ServiceId] IS NOT NULL");
         b.Property(x => x.Name).HasMaxLength(200);
         b.Property(x => x.Notes).HasMaxLength(2000);
         b.Property(x => x.Unit).HasMaxLength(30);

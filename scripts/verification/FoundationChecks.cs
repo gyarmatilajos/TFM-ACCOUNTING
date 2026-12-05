@@ -201,6 +201,24 @@ var renderThread = new Thread(() =>
             "Unexpected issue date warning.");
         var lineInput = new TFM_ACCOUNTING.Desktop.Views.DraftEditor.LineInput(sampleDraft.Lines.Single()) { Notes = "Sor" };
         Check(lineInput.TryRead(out var editedLine) && editedLine.Notes == "Sor", "Line note missing.");
+        var xmlDraft = new InvoiceDraft { IssueDate = november, DueDate = endOfMonth,
+            PerformanceDate = endOfMonth, PeriodStart = november, PeriodEnd = endOfMonth, Continuous = true,
+            Notes = "Fejmegjegyzés", Lines = [new DraftLine { Name = "Takarítás", Quantity = 1, Price = 127000,
+                Net = 100000, Gross = 127000, VatCode = "27", Unit = "hó", Notes = "Tételmegjegyzés" }] };
+        var agentXml = InvoiceIssuingService.BuildXml(xmlDraft, new Partner { Name = "Teszt", TaxNumber = "12345678-1-42",
+            PostalCode = "1111", City = "Budapest", AddressLine = "Utca 1." }, new CompanyInvoiceSettings {
+                Prefix = "P", BankName = "Bank", BankAccount = "11111111-22222222" }, "Átutalás", "TFM-test");
+        Check(agentXml.Descendants().Any(e => e.Name.LocalName == "szamlaKulsoAzon" && e.Value == "TFM-test") &&
+            agentXml.Descendants().Count(e => e.Name.LocalName == "megjegyzes") == 2 &&
+            agentXml.Descendants().Single(e => e.Name.LocalName == "eszamla").Value == "false" &&
+            InvoiceIssuingService.FilePart(" Átrium / teszt ", 100) == "Átrium _ teszt", "Agent XML or filename failed.");
+        if (File.Exists("obj/invoice.xsd"))
+        {
+            var schemas = new System.Xml.Schema.XmlSchemaSet();
+            schemas.Add("http://www.szamlazz.hu/xmlszamla", "obj/invoice.xsd");
+            System.Xml.Schema.Extensions.Validate(new System.Xml.Linq.XDocument(agentXml), schemas,
+                (_, e) => throw new Exception(e.Message));
+        }
         draftWindow.Close();
         Check(monthlyRows.Items.Count == 2, "Monthly list not populated.");
         ((System.Windows.Controls.ComboBox)monthly.FindName("Buyer")).SelectedValue = 2;

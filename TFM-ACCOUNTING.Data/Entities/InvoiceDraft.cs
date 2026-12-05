@@ -3,6 +3,11 @@ namespace TFM_ACCOUNTING.Data.Entities;
 public sealed class InvoiceDraft : IAuditable
 {
     public int Id { get; set; }
+    public string? ExternalId { get; set; }
+    public string? SubmissionXml { get; set; }
+    public string? InvoiceNumber { get; set; }
+    public string? InvoiceXml { get; set; }
+    public string? PdfPath { get; set; }
     public int OwnCompanyId { get; set; }
     public int PartnerId { get; set; }
     public int PaymentMethodId { get; set; }
@@ -23,7 +28,7 @@ public sealed class DraftLine
 {
     public int Id { get; set; }
     public int InvoiceDraftId { get; set; }
-    public int ServiceId { get; set; }
+    public int? ServiceId { get; set; }
     public DateOnly SourceMonth { get; set; }
     public string Name { get; set; } = "";
     public string Unit { get; set; } = "";

@@ -8,7 +8,7 @@ namespace TFM_ACCOUNTING.Business.Services;
 
 public sealed record DraftList(InvoiceDraft[] Items, Choice[] Methods, CompanyVatPeriod[] VatPeriods);
 public sealed record DraftEdit(int CompanyId, int PaymentId, DateOnly Issue, DateOnly Due, DateOnly Start,
-    DateOnly End, bool Continuous, DateOnly Performance, string Notes, DraftEditLine[] Lines);
+    DateOnly End, bool Continuous, DateOnly Performance, string Notes, DraftEditLine[] Lines, int? BuyerId = null);
 public sealed record DraftEditLine(int Id, string Name, decimal Quantity, string Unit, decimal Price, string Vat, string? Notes = null);
 
 public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
@@ -116,8 +116,10 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
 
     public Task<Response<int>> ChangeAsync(InvoiceDraft original, DraftEdit? edit) => Run<int>(async db =>
     {
-        var draft = await db.InvoiceDrafts.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == original.Id);
-        if (draft is null || !draft.RowVersion.SequenceEqual(original.RowVersion)) return Conflict<int>();
+        var draft = original.Id == 0 ? new InvoiceDraft() :
+            await db.InvoiceDrafts.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == original.Id);
+        if (original.Id == 0 && edit != null) db.Add(draft!);
+        if (draft is null || draft.ExternalId != null || (original.Id != 0 && !draft.RowVersion.SequenceEqual(original.RowVersion))) return Conflict<int>();
         if (edit is null)
         {
             db.RemoveRange(draft.Lines);
@@ -125,9 +127,23 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
         }
         else
         {
-            if (edit.Start > edit.End || edit.Notes.Length > 2000 || edit.Lines.Length != draft.Lines.Count ||
+            if (edit.Start > edit.End || edit.Notes.Length > 2000 || edit.Lines.Length == 0 || edit.Lines.Where(x => x.Id != 0).Select(x => x.Id).Distinct().Count() != edit.Lines.Count(x => x.Id != 0) ||
                 !await db.PaymentMethods.AnyAsync(x => x.Id == edit.PaymentId && x.IsActive))
                 return Invalid("Ellenőrizd az időszakot, a tételeket és a fizetési módot.");
+            if (original.Id == 0)
+            {
+                if (edit.BuyerId is not > 0) return Invalid("Válassz vevőt.");
+                draft.PartnerId = edit.BuyerId.Value;
+            }
+            if (edit.Lines.Any(x => x.Id != 0 && !draft.Lines.Any(l => l.Id == x.Id)))
+                return Invalid("Ismeretlen tételazonosító.");
+            var removed = draft.Lines.Where(x => !edit.Lines.Any(l => l.Id == x.Id && l.Id != 0)).ToArray();
+            db.RemoveRange(removed);
+            foreach (var line in removed) draft.Lines.Remove(line);
+            foreach (var input in edit.Lines.Where(x => x.Id == 0))
+            {
+                draft.Lines.Add(new DraftLine { SourceMonth = new DateOnly(edit.Start.Year, edit.Start.Month, 1) });
+            }
             draft.OwnCompanyId = edit.CompanyId;
             draft.PaymentMethodId = edit.PaymentId;
             draft.PeriodStart = edit.Start;
@@ -137,9 +153,10 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
             draft.Continuous = edit.Continuous;
             draft.PerformanceDate = edit.Continuous ? edit.Due : edit.Performance;
             draft.Notes = edit.Notes;
+            var newInputs = new Queue<DraftEditLine>(edit.Lines.Where(x => x.Id == 0));
             foreach (var line in draft.Lines)
             {
-                var input = edit.Lines.FirstOrDefault(x => x.Id == line.Id);
+                var input = line.Id == 0 ? newInputs.Dequeue() : edit.Lines.FirstOrDefault(x => x.Id == line.Id);
                 if (input is null || string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 200 ||
                     string.IsNullOrWhiteSpace(input.Unit) || input.Unit.Length > 30 ||
                     input.Quantity is <= 0 or >= 1000000000000m || input.Price is <= 0 or >= 10000000000000000m ||
@@ -159,7 +176,7 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
             db.Entry(draft).Property(x => x.UpdatedAtUtc).IsModified = true;
         }
         await db.SaveChangesAsync();
-        return Response<int>.Success(original.Id);
+        return Response<int>.Success(draft.Id);
     });
 
     private static Response<int> Invalid(string message) => Response<int>.Failure(ErrorCode.Validation, message);

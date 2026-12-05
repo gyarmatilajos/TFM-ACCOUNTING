@@ -198,6 +198,11 @@ GO
 
 CREATE TABLE [InvoiceDrafts] (
     [Id] int NOT NULL IDENTITY,
+    [ExternalId] nvarchar(64) NULL,
+    [SubmissionXml] nvarchar(max) NULL,
+    [InvoiceNumber] nvarchar(100) NULL,
+    [InvoiceXml] nvarchar(max) NULL,
+    [PdfPath] nvarchar(1000) NULL,
     [OwnCompanyId] int NOT NULL,
     [PartnerId] int NOT NULL,
     [PaymentMethodId] int NOT NULL,
@@ -281,7 +286,7 @@ GO
 CREATE TABLE [DraftLines] (
     [Id] int NOT NULL IDENTITY,
     [InvoiceDraftId] int NOT NULL,
-    [ServiceId] int NOT NULL,
+    [ServiceId] int NULL,
     [SourceMonth] date NOT NULL,
     [Name] nvarchar(200) NOT NULL,
     [Unit] nvarchar(30) NOT NULL,
@@ -450,7 +455,7 @@ CREATE INDEX [IX_DraftLines_InvoiceDraftId] ON [DraftLines] ([InvoiceDraftId]);
 GO
 
 
-CREATE UNIQUE INDEX [IX_DraftLines_ServiceId_SourceMonth] ON [DraftLines] ([ServiceId], [SourceMonth]);
+CREATE UNIQUE INDEX [IX_DraftLines_ServiceId_SourceMonth] ON [DraftLines] ([ServiceId], [SourceMonth]) WHERE [ServiceId] IS NOT NULL;
 GO
 
 
@@ -474,7 +479,11 @@ CREATE INDEX [IX_InvoiceDetails_PerformanceDate] ON [InvoiceDetails] ([Performan
 GO
 
 
-CREATE INDEX [IX_InvoiceDrafts_OwnCompanyId] ON [InvoiceDrafts] ([OwnCompanyId]);
+CREATE UNIQUE INDEX [IX_InvoiceDrafts_ExternalId] ON [InvoiceDrafts] ([ExternalId]) WHERE [ExternalId] IS NOT NULL;
+GO
+
+
+CREATE UNIQUE INDEX [IX_InvoiceDrafts_OwnCompanyId_InvoiceNumber] ON [InvoiceDrafts] ([OwnCompanyId], [InvoiceNumber]) WHERE [InvoiceNumber] IS NOT NULL;
 GO
 
 

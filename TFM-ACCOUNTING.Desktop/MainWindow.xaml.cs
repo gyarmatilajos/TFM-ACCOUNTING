@@ -22,6 +22,9 @@ public partial class MainWindow : Window
         try
         {
             var services = new ApplicationServices(AzureDeployment.ReadConnectionString());
+            Outgoing.Issuing = services.Issuing;
+            Outgoing.Folder = services.AttachmentFolder;
+            Outgoing.Companies = services.OwnCompanies;
             Outgoing.Drafts = services.Drafts;
             Outgoing.Service = services.Catalog;
             Catalog.Service = services.Catalog;

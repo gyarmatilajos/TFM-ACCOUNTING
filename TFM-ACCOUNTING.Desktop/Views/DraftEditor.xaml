@@ -24,6 +24,7 @@
                     <StackPanel Margin="0,0,10,0"><TextBlock Text="Fizetési mód"/><ComboBox x:Name="Payment"/></StackPanel>
                     <CheckBox VerticalAlignment="Center" Content="Folyamatos teljesítés" x:Name="Continuous"/>
                 </UniformGrid>
+                <StackPanel Margin="0,10,0,0"><TextBlock Text="Vevő"/><ComboBox x:Name="Buyer"/></StackPanel>
                 <UniformGrid Columns="5" Margin="0,14,0,0">
                     <StackPanel Margin="0,0,8,0"><TextBlock Text="Számla kelte"/><DatePicker x:Name="Issue"/></StackPanel>
                     <StackPanel Margin="0,0,8,0"><TextBlock Text="Fizetési határidő"/><DatePicker x:Name="Due"/></StackPanel>
@@ -47,6 +48,11 @@
             <TextBlock Text="Számla megjegyzése" Margin="0,8,0,4"/>
             <TextBox x:Name="Notes" Style="{StaticResource AccountingInput}" Height="62" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="2000"/>
         </StackPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,10,0,0">
+            <Button DockPanel.Dock="Right" Content="Egyedi tétel" Click="AddManual" Style="{StaticResource RoundedButton}" ui:AccountingUi.Glyph="&#xE710;"/>
+            <Button DockPanel.Dock="Right" Content="Hozzáadás" Click="AddService" Style="{StaticResource RoundedButton}" Margin="8,0"/>
+            <ComboBox x:Name="Templates" DisplayMemberPath="Name" SelectedValuePath="Id" MaxWidth="420" HorizontalAlignment="Left"/>
+        </DockPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,14,0,0">
             <ItemsControl x:Name="Lines">
                 <ItemsControl.ItemTemplate>
@@ -65,6 +71,7 @@
                                     <StackPanel Grid.Column="4"><TextBlock Text="Alapáfa"/><ComboBox DisplayMemberPath="" SelectedValuePath="" ItemsSource="{Binding Codes}" SelectedItem="{Binding Vat}"/></StackPanel>
                                     <TextBlock Grid.Column="5" Text="{Binding Amount}" HorizontalAlignment="Right" VerticalAlignment="Center" TextAlignment="Right"/>
                                 </Grid>
+                                <Button HorizontalAlignment="Right" Content="Tétel eltávolítása" Click="RemoveLine" Style="{StaticResource RoundedButton}" ui:AccountingUi.Glyph="&#xE74D;"/>
                                 <TextBlock Text="Tétel megjegyzése" Margin="0,8,0,3"/>
                                 <TextBox Style="{StaticResource AccountingInput}" Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
                                     MaxLength="2000" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="36" MaxHeight="90" VerticalScrollBarVisibility="Auto"/>
