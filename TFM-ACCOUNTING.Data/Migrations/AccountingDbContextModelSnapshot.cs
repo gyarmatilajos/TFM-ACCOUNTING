@@ -444,6 +444,17 @@ namespace TFM_ACCOUNTING.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("nvarchar(16)");
 
+                    b.Property<string>("CorrectionOf")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("PreviousInvoiceId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("CorrectionGross")
+                        .HasPrecision(24, 2)
+                        .HasColumnType("decimal(24,2)");
+
                     b.Property<string>("InvoiceXml")
                         .HasColumnType("nvarchar(max)");
 
@@ -501,6 +512,10 @@ namespace TFM_ACCOUNTING.Data.Migrations
                     b.HasIndex("OwnCompanyId", "InvoiceNumber")
                         .IsUnique()
                         .HasFilter("[InvoiceNumber] IS NOT NULL");
+
+                    b.HasIndex("PreviousInvoiceId")
+                        .IsUnique()
+                        .HasFilter("[PreviousInvoiceId] IS NOT NULL");
 
                     b.ToTable("InvoiceDrafts", t =>
                         {
@@ -1403,6 +1418,11 @@ namespace TFM_ACCOUNTING.Data.Migrations
 
             modelBuilder.Entity("TFM_ACCOUNTING.Data.Entities.InvoiceDraft", b =>
                 {
+                    b.HasOne("TFM_ACCOUNTING.Data.Entities.InvoiceDraft", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("TFM_ACCOUNTING.Data.Entities.OwnCompany", null)
                         .WithMany()
                         .HasForeignKey("OwnCompanyId")

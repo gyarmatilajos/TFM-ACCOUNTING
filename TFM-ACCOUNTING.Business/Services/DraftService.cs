@@ -40,6 +40,24 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
         rows.Select(x => (x.Company.Id, x.Buyer.Id, x.Month, x.Service.Continuous, x.Service.PaymentDays))
             .Distinct().Count() == 1;
 
+    public static InvoiceDraft CopyInvoice(InvoiceDraft source, DateOnly today)
+    {
+        if (source.InvoiceNumber == null || source.CorrectionOf != null || source.OriginalNumber != null || source.ReversalState is not (null or "Done" or "Corrected"))
+            throw new ArgumentException("Ez a bizonylat nem másolható.", nameof(source));
+        var due = today.AddDays(8);
+        return new InvoiceDraft
+        {
+            OwnCompanyId = source.OwnCompanyId, PartnerId = source.PartnerId, PaymentMethodId = source.PaymentMethodId,
+            IssueDate = today, DueDate = due, PerformanceDate = source.Continuous ? due : today,
+            PeriodStart = source.PeriodStart, PeriodEnd = source.PeriodEnd, Continuous = source.Continuous, Notes = source.Notes,
+            Lines = source.Lines.Select(l => new DraftLine
+            {
+                Name = l.Name, Quantity = l.Quantity, Unit = l.Unit, Price = l.Price,
+                DefaultVat = l.DefaultVat, Notes = l.Notes
+            }).ToList()
+        };
+    }
+
     public Task<Response<DraftList>> LoadAsync() => Run<DraftList>(async db =>
     {
         var drafts = await db.InvoiceDrafts.AsNoTracking().Include(x => x.Lines).OrderByDescending(x => x.Id).ToArrayAsync();
@@ -120,6 +138,35 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
             await db.InvoiceDrafts.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == original.Id);
         if (original.Id == 0 && edit != null) db.Add(draft!);
         if (draft is null || draft.ExternalId != null || (original.Id != 0 && !draft.RowVersion.SequenceEqual(original.RowVersion))) return Conflict<int>();
+        InvoiceDraft? previous = null;
+        if (original.Id == 0 && original.CorrectionOf != null)
+        {
+            draft.CorrectionOf = original.CorrectionOf;
+            draft.PreviousInvoiceId = original.PreviousInvoiceId;
+            draft.OwnCompanyId = original.OwnCompanyId;
+        }
+        if (draft.CorrectionOf != null)
+        {
+            var root = await db.InvoiceDrafts.SingleOrDefaultAsync(x => x.OwnCompanyId == draft.OwnCompanyId &&
+                x.InvoiceNumber == draft.CorrectionOf);
+            previous = await db.InvoiceDrafts.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == draft.PreviousInvoiceId);
+            if (root == null || root.OriginalNumber != null || root.CorrectionOf != null || previous == null ||
+                previous.InvoiceNumber == null || previous.OwnCompanyId != root.OwnCompanyId ||
+                (previous.Id != root.Id && previous.CorrectionOf != root.InvoiceNumber)) return Conflict<int>();
+            string? expected = previous.Id == root.Id ? null : "Corrected";
+            if (original.Id == 0)
+            {
+                if (root.ReversalState != expected || await db.InvoiceDrafts.AnyAsync(x => x.PreviousInvoiceId == previous.Id))
+                    return Conflict<int>();
+                root.ReversalState = "Correcting";
+            }
+            else if (root.ReversalState != "Correcting") return Conflict<int>();
+            if (edit == null) root.ReversalState = expected;
+            else if (edit.CompanyId != root.OwnCompanyId || edit.BuyerId != root.PartnerId ||
+                edit.Start != root.PeriodStart || edit.End != root.PeriodEnd || edit.Performance != root.PerformanceDate ||
+                edit.Continuous != root.Continuous || edit.PaymentId != root.PaymentMethodId)
+                return Invalid("A helyesbítés alapadatai nem módosíthatók.");
+        }
         if (edit is null)
         {
             db.RemoveRange(draft.Lines);
@@ -127,7 +174,7 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
         }
         else
         {
-            if (edit.Start > edit.End || edit.Notes.Length > 2000 || edit.Lines.Length == 0 || edit.Lines.Where(x => x.Id != 0).Select(x => x.Id).Distinct().Count() != edit.Lines.Count(x => x.Id != 0) ||
+            if (edit.Start > edit.End || edit.Notes.Length > 2000 || (edit.Lines.Length == 0 && previous == null) || edit.Lines.Where(x => x.Id != 0).Select(x => x.Id).Distinct().Count() != edit.Lines.Count(x => x.Id != 0) ||
                 !await db.PaymentMethods.AnyAsync(x => x.Id == edit.PaymentId && x.IsActive))
                 return Invalid("Ellenőrizd az időszakot, a tételeket és a fizetési módot.");
             if (original.Id == 0)
@@ -151,7 +198,7 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
             draft.IssueDate = edit.Issue;
             draft.DueDate = edit.Due;
             draft.Continuous = edit.Continuous;
-            draft.PerformanceDate = edit.Continuous ? edit.Due : edit.Performance;
+            draft.PerformanceDate = previous?.PerformanceDate ?? (edit.Continuous ? edit.Due : edit.Performance);
             draft.Notes = edit.Notes;
             var newInputs = new Queue<DraftEditLine>(edit.Lines.Where(x => x.Id == 0));
             foreach (var line in draft.Lines)
@@ -173,6 +220,12 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
                 if (line.Gross is <= 0 or >= 1000000000000000000m) return Invalid("Érvénytelen sorösszeg.");
             }
             if (await Calculate(db, draft) is string error) return Invalid(error);
+            if (previous != null)
+            {
+                var changes = InvoiceCorrection.Difference(previous, draft);
+                if (changes.Count == 0) return Invalid("Nem változott egyetlen számlatétel sem.");
+                draft.CorrectionGross = changes.Sum(x => x.Gross);
+            }
             db.Entry(draft).Property(x => x.UpdatedAtUtc).IsModified = true;
         }
         await db.SaveChangesAsync();

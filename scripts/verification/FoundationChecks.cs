@@ -176,6 +176,54 @@ var renderThread = new Thread(() =>
         monthlyRows.SelectAll();
         Check(((System.Windows.Controls.Button)monthly.FindName("Separate")).IsEnabled &&
             !((System.Windows.Controls.Button)monthly.FindName("Merge")).IsEnabled, "Incorrect draft actions.");
+        {
+        var basis = new InvoiceDraft { Id = 900, InvoiceNumber = "TEST-900", OwnCompanyId = 1,
+            Lines = [new DraftLine { Name = "Porta", Unit = "nap", Price = 40000, Quantity = 30,
+                VatCode = "AAM", Net = 1200000, Gross = 1200000 }] };
+        var firstChange = InvoiceCorrection.Start(basis, [basis], new DateOnly(2026,12,10));
+        Check(InvoiceCorrection.Difference(basis, firstChange).Count == 0, "Unchanged invoice");
+        var changed = firstChange.Lines.Single();
+        changed.Quantity = 28;
+        changed.Net = changed.Gross = 1120000;
+        Check(InvoiceCorrection.Difference(basis, firstChange).Single() is { Quantity: -2, Gross: -80000 }, "Negative difference");
+        firstChange.InvoiceNumber = "TEST-901";
+        firstChange.Id = 901;
+        basis.ReversalState = "Corrected";
+        var secondChange = InvoiceCorrection.Start(basis, [basis, firstChange], new DateOnly(2026,12,11));
+        Check(secondChange.PreviousInvoiceId == 901 && secondChange.CorrectionOf == "TEST-900", "Correction chain");
+        var revised = secondChange.Lines.Single();
+        revised.Name = "Takarítás";
+        var swap = InvoiceCorrection.Difference(firstChange, secondChange);
+        Check(swap.Count == 2 && swap[0].Quantity == -28 && swap.Sum(x => x.Gross) == 0, "Zero correction");
+        var correctionXml = InvoiceIssuingService.BuildXml(secondChange, new Partner { Name = "Teszt", TaxNumber = "12345678-1-42",
+            PostalCode = "1111", City = "Budapest", AddressLine = "Utca 1." }, new CompanyInvoiceSettings {
+                Prefix = "P", BankName = "Bank", BankAccount = "11111111-22222222" }, "Átutalás", "TFM-test", swap);
+        Check(correctionXml.Descendants().Single(e => e.Name.LocalName == "helyesbitoszamla").Value == "true" &&
+            correctionXml.Descendants().Single(e => e.Name.LocalName == "helyesbitettSzamlaszam").Value == "TEST-900" &&
+            correctionXml.Descendants().Count(e => e.Name.LocalName == "tetel") == 2, "Correction XML");
+        if (File.Exists("obj/invoice.xsd"))
+        {
+            var schema = new System.Xml.Schema.XmlSchemaSet();
+            schema.Add("http://www.szamlazz.hu/xmlszamla", "obj/invoice.xsd");
+            System.Xml.Schema.Extensions.Validate(new System.Xml.Linq.XDocument(correctionXml), schema,
+                (_, e) => throw new Exception(e.Message));
+        }
+        revised.Name = "Porta";
+        revised.Quantity = 29;
+        revised.Net = revised.Gross = 1160000;
+        Check(InvoiceCorrection.Difference(firstChange, secondChange).Single().Gross == 40000, "Positive difference");
+        }
+        var copySource = new InvoiceDraft { Id = 42, InvoiceNumber = "TEST-42", ExternalId = "old", PdfPath = "old.pdf",
+            ReversalState = "Done", Continuous = true, PeriodStart = november, PeriodEnd = endOfMonth,
+            OwnCompanyId = 2, PartnerId = 3, PaymentMethodId = 4, Notes = "Fej",
+            Lines = [new DraftLine { Id = 7, ServiceId = 8, Price = 40000, Quantity = 30, Notes = "Sor" }] };
+        var copiedInvoice = DraftService.CopyInvoice(copySource, endOfMonth);
+        Check(copiedInvoice.Id == 0 && copiedInvoice.ExternalId == null && copiedInvoice.InvoiceNumber == null &&
+            copiedInvoice.PdfPath == null && copiedInvoice.ReversalState == null && copiedInvoice.Notes == "Fej" &&
+            copiedInvoice.OwnCompanyId == 2 && copiedInvoice.PartnerId == 3 && copiedInvoice.PaymentMethodId == 4 &&
+            copiedInvoice.DueDate == endOfMonth.AddDays(8) && copiedInvoice.PerformanceDate == copiedInvoice.DueDate &&
+            copiedInvoice.Lines.Single() is { Id: 0, ServiceId: null, Price: 40000, Quantity: 30, Notes: "Sor" } &&
+            copySource.Lines.Single().ServiceId == 8, "Incorrect invoice copy.");
         var sampleDraft = new InvoiceDraft { OwnCompanyId = 1, PartnerId = 1, PaymentMethodId = 1,
             PeriodStart = november, PeriodEnd = endOfMonth, IssueDate = november.AddDays(24),
             DueDate = november.AddDays(32), Continuous = true, Lines = [new DraftLine {

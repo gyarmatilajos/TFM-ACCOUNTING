@@ -50,7 +50,7 @@
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsHighlighted" Value="True">
-                                            <Setter TargetName="Surface" Property="Background" Value="#FCEDED"/>
+                                            <Setter TargetName="Surface" Property="Background" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
@@ -121,14 +121,14 @@
             <StackPanel x:Name="DraftActions" Orientation="Horizontal" Visibility="Collapsed">
                 <Button x:Name="IssueButton" Content="Számla kiállítása" Click="Issue" ui:AccountingUi.Glyph="&#xE8A5;" Margin="0,0,10,0"/>
                 <Button x:Name="OpenPdfButton" Content="PDF megnyitása" Visibility="Collapsed" Click="OpenPdf" ui:AccountingUi.Glyph="&#xE8A5;" Margin="0,0,10,0"/>
-                <Button x:Name="EditDraftButton" Content="Szerkesztés" Style="{StaticResource PrimaryButton}" Click="OpenDraft" ui:AccountingUi.Glyph="&#xE70F;"/>
+                <Button x:Name="EditDraftButton" Content="Szerkesztés" Style="{StaticResource RoundedButton}" Click="OpenDraft" ui:AccountingUi.Glyph="&#xE70F;"/>
                 <Button x:Name="DeleteDraftButton" Content="Piszkozat törlése" Margin="12,0,0,0" Click="DeleteDraft" ui:AccountingUi.Glyph="&#xE74D;"/>
             </StackPanel>
         </StackPanel>
         <Grid>
             <DataGrid x:Name="DraftGrid" Visibility="Collapsed" IsReadOnly="True" AutoGenerateColumns="False" HeadersVisibility="Column" SelectionMode="Single" MinRowHeight="48" MouseDoubleClick="OpenDraft">
                 <DataGrid.Columns>
-                    <DataGridTemplateColumn Header="Bizonylat" Width="155" SortMemberPath="Identifier">
+                    <DataGridTemplateColumn Header="Bizonylat" Width="155" SortMemberPath="IdentifierSortKey">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <StackPanel Margin="8,3" VerticalAlignment="Center">

@@ -139,3 +139,13 @@ A piszkozatszerkesztő felső sora Saját cég, Vevő, Fizetési mód sorrendű.
 ### Sztornózás – 20261210193500_InvoiceReversal
 
 A Számlák sorvégi menüjében indítható. Az indok az Agent megjegyzése. A külső azonosítós előellenőrzés után RowVersion védi a Pending/PendingRelease foglalást. Bizonytalan válasznál nincs ismételt küldés, kézi egyeztetés szükséges. Siker esetén az eredeti Done állapotú, a külön sztornóbizonylat OriginalNumber mezője azonos cégen belül hivatkozik rá. A tételösszegek pozitív nagyságok, a sztornó előjele a dokumentum szintjén negatív. Ezt a későbbi kimutatásokban is figyelembe kell venni. Visszahelyezéskor az eredeti sorok ServiceId mezője kiürül. Az ST- azonosító helyi, a sztornó PDF forrása a mentett Agent válasz.
+
+### Számla másolása
+
+A normál és sztornózott eredeti számlák másolata új, mentésig átmeneti piszkozat. A kelte a mai nap, a határidő nyolc nappal későbbi. A másolat kézi tételeket tartalmaz, az eredeti foglalásokat nem módosítja. A mennyiséget időszakváltáskor is ellenőrizni kell. Sztornózáskor a gyors másolás és az ajánlások felszabadítása kizárják egymást. A másolat elvetése a sikeres sztornót nem érinti.
+
+### Helyesbítés – 20261210210000_InvoiceCorrection
+
+Az eredeti normál vagy helyesbített számla menüjéből indítható. A CorrectionOf az eredeti számlaszámot jelöli cégen belül, a PreviousInvoiceId az előző állapotot tároló bizonylatot. Egy előzménynek legfeljebb egy közvetlen folytatása lehet. A ReversalState értéke mentett piszkozatnál Correcting, kiállítás után Corrected. A be nem küldött piszkozat törlése visszaállítja a korábbi állapotot.
+
+A tételsorok az új végállapotot tárolják. A kimutatásokban a helyesbítés előjeles CorrectionGross mezője számít. Az Agent XML csak az eltérést tartalmazza. Azonos egységárnál a mennyiségi különbözetet küldjük, kerekítési eltérésnél vagy tételcserénél negatív és pozitív sort. A teljesítés és az időszak az eredeti marad. A fizetési határidő alapból a helyesbítés keltétől nyolc nap. Pusztán fejlécmegjegyzés változása nem elegendő. A helyesbítés nem foglal új ajánlást.

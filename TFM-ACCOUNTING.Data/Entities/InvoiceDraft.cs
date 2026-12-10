@@ -6,6 +6,9 @@ public sealed class InvoiceDraft : IAuditable
     public string? ExternalId { get; set; }
     public string? SubmissionXml { get; set; }
     public string? InvoiceNumber { get; set; }
+    public string? CorrectionOf { get; set; }
+    public int? PreviousInvoiceId { get; set; }
+    public decimal? CorrectionGross { get; set; }
     public string? OriginalNumber { get; set; }
     public string? ReversalState { get; set; }
     public string? InvoiceXml { get; set; }

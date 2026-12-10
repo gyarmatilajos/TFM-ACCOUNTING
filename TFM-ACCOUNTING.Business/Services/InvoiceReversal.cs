@@ -17,7 +17,7 @@ public sealed partial class InvoiceIssuingService
                 return Fail("Ellenőrizd a kulcsot, a mentési mappát és az indokot.");
             await using var db = await factory.CreateDbContextAsync();
             var d = await db.InvoiceDrafts.Include(x => x.Lines).SingleAsync(x => x.Id == selected.Id);
-            if (d.OriginalNumber != null || d.ReversalState != null || d.InvoiceNumber == null ||
+            if (d.CorrectionOf != null || d.OriginalNumber != null || d.ReversalState != null || d.InvoiceNumber == null ||
                 d.ExternalId == null || !d.RowVersion.SequenceEqual(selected.RowVersion))
                 return Fail("A számla nem sztornózható. Frissítsd a listát.");
 

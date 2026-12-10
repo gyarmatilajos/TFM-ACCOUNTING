@@ -17,16 +17,26 @@ public partial class MonthlyView : UserControl
     public TFM_ACCOUNTING.Business.OwnCompanies.IOwnCompanyService? Companies { get; set; }
     public DraftService? Drafts { get; set; }
     private DraftList drafts = new([], [], []);
+    internal static string InvoiceSortKey(string number)
+    {
+        // Keep the prefix and year intact. Invoice numbers are at most 100 characters.
+        var start = number.Length;
+        while (start > 0 && char.IsAsciiDigit(number[start - 1])) start--;
+        return start == number.Length ? number : number[..start] + number[start..].PadLeft(100, '0');
+    }
+
     private sealed record DraftRow(InvoiceDraft Draft, string Buyer, string Company)
     {
+        public string IdentifierSortKey => InvoiceSortKey(Identifier);
         public string Identifier => Draft.InvoiceNumber ?? (Draft.ExternalId != null ? "Ellenőrzésre vár" : $"Piszkozat #{Draft.Id}");
-        public decimal Gross => (Draft.OriginalNumber == null ? 1 : -1) * Draft.Lines.Sum(x => x.Gross);
+        public decimal Gross => Draft.CorrectionGross ?? (Draft.OriginalNumber == null ? 1 : -1) * Draft.Lines.Sum(x => x.Gross);
         public Visibility MenuVisibility => Draft.InvoiceNumber != null && Draft.ExternalId != null &&
-            Draft.ReversalState == null && Draft.OriginalNumber == null ? Visibility.Visible : Visibility.Collapsed;
-        public Visibility BadgeVisibility => Draft.InvoiceNumber == null ? Visibility.Collapsed : Visibility.Visible;
-        public string Badge => Draft.OriginalNumber != null ? "Sztornó · " + Draft.OriginalNumber :
-            Draft.ReversalState switch { null => "Normál", "Done" => "Sztornózott", _ => "Sztornó ellenőrzése" };
-        public string BadgeColor => Draft.OriginalNumber != null ? "#E3E8EE" :
+            Draft.CorrectionOf == null && (Draft.ReversalState is null or "Done" or "Corrected") && Draft.OriginalNumber == null ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility BadgeVisibility => Draft.InvoiceNumber == null && Draft.CorrectionOf == null ? Visibility.Collapsed : Visibility.Visible;
+        public string Badge => Draft.CorrectionOf != null ? "Helyesbítő · " + Draft.CorrectionOf :
+            Draft.OriginalNumber != null ? "Sztornó · " + Draft.OriginalNumber :
+            Draft.ReversalState switch { null => "Normál", "Corrected" => "Helyesbített", "Correcting" => "Helyesbítés folyamatban", "Done" => "Sztornózott", _ => "Sztornó ellenőrzése" };
+        public string BadgeColor => Draft.CorrectionOf != null ? "#D5E9FF" : Draft.OriginalNumber != null ? "#E3E8EE" :
             Draft.ReversalState switch { null => "#D4F5E4", "Done" => "#FFDCDC", _ => "#FFE9BE" };
     }
 
@@ -136,7 +146,9 @@ public partial class MonthlyView : UserControl
 
     private void ShowDrafts(CatalogData catalog)
     {
-        var list = drafts.Items.Where(d => (InvoicesTab.IsChecked == true ? d.InvoiceNumber != null : d.InvoiceNumber == null) && d.Lines.Any(l => l.SourceMonth == month) &&
+        var list = drafts.Items.Where(d => (InvoicesTab.IsChecked == true ? d.InvoiceNumber != null : d.InvoiceNumber == null) &&
+            (d.CorrectionOf != null ? d.PeriodStart.Year == month.Year && d.PeriodStart.Month == month.Month :
+                d.Lines.Any(l => l.SourceMonth == month)) &&
             (Company.SelectedValue is not int c || c == 0 || c == d.OwnCompanyId) &&
             (Buyer.SelectedValue is not int b || b == 0 || b == d.PartnerId))
             .Select(d => new DraftRow(d, catalog.Partners.FirstOrDefault(p => p.Id == d.PartnerId)?.Name ?? "–",
@@ -155,6 +167,7 @@ public partial class MonthlyView : UserControl
         ActionsColumn.Visibility = invoices ? Visibility.Visible : Visibility.Collapsed;
         EditDraftButton.Visibility = DeleteDraftButton.Visibility = invoices ? Visibility.Collapsed : Visibility.Visible;
         OpenPdfButton.Visibility = invoices ? Visibility.Visible : Visibility.Collapsed;
+        IssueButton.Style = (Style)FindResource(invoices ? "RoundedButton" : "PrimaryButton");
         IssueButton.Content = invoices ? "PDF pótlása" : "Számla kiállítása";
         var showDrafts = DraftsTab.IsChecked == true || invoices;
         DraftGrid.Visibility = DraftActions.Visibility = showDrafts ? Visibility.Visible : Visibility.Collapsed;
@@ -233,10 +246,52 @@ public partial class MonthlyView : UserControl
         if (sender is not Button { DataContext: DraftRow row } button || row.MenuVisibility != Visibility.Visible) return;
         DraftGrid.SelectedItem = row;
         var menu = new ContextMenu { Style = (Style)FindResource("InvoiceMenu"), VerticalOffset = 3, PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        var item = new MenuItem { Header = "Számla sztornózása", Icon = "\uE7A7", Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(162, 56, 56)) };
-        item.Click += (_, _) => Reverse(row);
-        menu.Items.Add(item);
+        var copy = new MenuItem { Header = "Számla másolása", Icon = "\uE8C8",
+            Foreground = (System.Windows.Media.Brush)FindResource("Ink"), Tag = FindResource("InformationSurface") };
+        copy.Click += async (_, _) => await CopyInvoiceAsync(row);
+        menu.Items.Add(copy);
+        if (row.Draft.ReversalState is null or "Corrected")
+        {
+            var correct = new MenuItem { Header = "Helyesbítő számla készítése", Icon = "\uE70F",
+                Foreground = (System.Windows.Media.Brush)FindResource("Ink"), Tag = FindResource("InformationSurface") };
+            correct.Click += async (_, _) => await CorrectAsync(row);
+            menu.Items.Add(correct);
+        }
+        if (row.Draft.ReversalState == null)
+        {
+            var item = new MenuItem { Header = "Számla sztornózása", Icon = "\uE7A7", Tag = "#FCEDED",
+                Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(162, 56, 56)) };
+            item.Click += (_, _) => Reverse(row);
+            menu.Items.Add(item);
+        }
         menu.IsOpen = true;
+    }
+
+    private async Task CorrectAsync(DraftRow row)
+    {
+        if (Drafts == null || data == null || !IsEnabled) return;
+        var correction = InvoiceCorrection.Start(row.Draft, drafts.Items, DateOnly.FromDateTime(DateTime.Today));
+        var editor = new DraftEditor(Drafts, correction, data, drafts) { Owner = Window.GetWindow(this) };
+        if (editor.ShowDialog() != true) return;
+        month = new DateOnly(correction.PeriodStart.Year, correction.PeriodStart.Month, 1);
+        DraftsTab.IsChecked = true;
+        Company.SelectedValue = Buyer.SelectedValue = 0;
+        SwitchTab(this, new RoutedEventArgs());
+        await AfterEditorAsync(editor);
+    }
+
+    private async Task CopyInvoiceAsync(DraftRow row)
+    {
+        if (Drafts == null || data == null || row.MenuVisibility != Visibility.Visible) return;
+        var copy = DraftService.CopyInvoice(row.Draft, DateOnly.FromDateTime(DateTime.Today));
+        var editor = new DraftEditor(Drafts, copy, data, drafts) { Owner = Window.GetWindow(this) };
+        editor.Heading.Text = $"Új piszkozat · {row.Identifier} másolata";
+        if (editor.ShowDialog() != true || editor.SavedDraft is not { } saved) return;
+        month = new DateOnly(saved.PeriodStart.Year, saved.PeriodStart.Month, 1);
+        DraftsTab.IsChecked = true;
+        Company.SelectedValue = Buyer.SelectedValue = 0;
+        SwitchTab(this, new RoutedEventArgs());
+        await AfterEditorAsync(editor);
     }
 
     private void AgentWaiting(bool waiting) =>
@@ -262,6 +317,11 @@ public partial class MonthlyView : UserControl
                 dialog.Release.IsChecked == true && dialog.Release.Visibility == Visibility.Visible, AgentWaiting);
             await ReloadAsync();
             Notice.Text = result.Message;
+            if (result.IsSuccess && dialog.CopyDraft.IsChecked == true)
+            {
+                IsEnabled = true;
+                await CopyInvoiceAsync(row);
+            }
         }
         finally { IsEnabled = true; }
     }
@@ -289,7 +349,8 @@ public partial class MonthlyView : UserControl
             TFM_ACCOUNTING.Business.OwnCompanies.AgentVerification.NormalizeTaxNumber(company.TaxNumber));
         var folder = Folder.Read();
         if (key == null || string.IsNullOrWhiteSpace(folder.Data)) { Notice.Text = "Hiányzik az Agent-kulcs vagy a csatolmányok mappája."; return; }
-        if (row.Draft.ExternalId == null && !AccountingUi.Confirm(Window.GetWindow(this), "Számla kiállítása",
+        var title = row.Draft.CorrectionOf is string number ? $"Helyesbítés · {number}" : "Számla kiállítása";
+        if (row.Draft.ExternalId == null && !AccountingUi.Confirm(Window.GetWindow(this), title,
             $"{company.Name} – {row.Buyer}\nBruttó {row.Gross:N2} Ft\nA beállított Számla Agent-fiókban számla készül. Folytatod?",
             "Kiállítás", "\uE8A5", true)) return;
         IsEnabled = false;
@@ -318,6 +379,7 @@ public partial class MonthlyView : UserControl
     {
         if (Drafts is null || DraftGrid.SelectedItem is not DraftRow row) return;
         if (!AccountingUi.Confirm(Window.GetWindow(this), "Piszkozat törlése",
+            row.Draft.CorrectionOf != null ? $"Törlöd a(z) {row.Draft.CorrectionOf} helyesbítő piszkozatát? A kiállított számlák változatlanok maradnak." :
             $"Törlöd a(z) {row.Draft.Id}. piszkozatot? A hozzá tartozó ajánlások felszabadulnak.", "Törlés", "\uE74D", true)) return;
         IsEnabled = false;
         try

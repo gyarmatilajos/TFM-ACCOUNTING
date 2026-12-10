@@ -27,6 +27,15 @@ public sealed partial class InvoiceIssuingService(IDbContextFactory<AccountingDb
             var company = await db.OwnCompanies.SingleAsync(x => x.Id == draft.OwnCompanyId);
             var buyer = await db.Partners.SingleAsync(x => x.Id == draft.PartnerId);
             var initial = draft.ExternalId == null;
+            InvoiceDraft? root = null;
+            if (draft.CorrectionOf != null && draft.InvoiceXml == null)
+            {
+                root = await db.InvoiceDrafts.SingleOrDefaultAsync(x => x.OwnCompanyId == draft.OwnCompanyId &&
+                    x.InvoiceNumber == draft.CorrectionOf);
+                if (root?.ReversalState != "Correcting" || root.PartnerId != draft.PartnerId ||
+                    root.PerformanceDate != draft.PerformanceDate || root.SubmissionXml == null)
+                    return Fail("A helyesbítés alapadatai megváltoztak.");
+            }
             if (initial)
             {
                 if (!draft.RowVersion.SequenceEqual(original.RowVersion)) return Fail("A piszkozat módosult. Frissítsd a listát.");
@@ -42,7 +51,7 @@ public sealed partial class InvoiceIssuingService(IDbContextFactory<AccountingDb
                 var exempt = await db.CompanyVatPeriods.Where(x => x.OwnCompanyId == company.Id &&
                     x.EffectiveFrom <= draft.PerformanceDate).OrderByDescending(x => x.EffectiveFrom)
                     .Select(x => (bool?)x.IsExempt).FirstOrDefaultAsync();
-                if (exempt == null || draft.Lines.Count == 0) return Fail("Hiányzik az áfastátusz vagy a tételsor.");
+                if (exempt == null || (root == null && draft.Lines.Count == 0)) return Fail("Hiányzik az áfastátusz vagy a tételsor.");
                 foreach (var line in draft.Lines)
                 {
                     if (line.Quantity <= 0 || line.Gross <= 0 ||
@@ -51,8 +60,24 @@ public sealed partial class InvoiceIssuingService(IDbContextFactory<AccountingDb
                         line.Net != DraftService.Net(line.Gross, line.VatCode))
                         return Fail("Az áfastátusz vagy a tételösszegek módosultak. Nyisd meg és mentsd újra a piszkozatot.");
                 }
+                List<DraftLine>? changes = null;
+                if (root != null)
+                {
+                    var previous = await db.InvoiceDrafts.Include(x => x.Lines).SingleAsync(x => x.Id == draft.PreviousInvoiceId);
+                    changes = InvoiceCorrection.Difference(previous, draft);
+                    if (changes.Count == 0 || changes.Sum(x => x.Gross) != draft.CorrectionGross)
+                        return Fail("Ellenőrizd a helyesbítés összegét.");
+                }
                 var xml = BuildXml(draft, buyer, settings, await db.PaymentMethods.Where(x => x.Id == draft.PaymentMethodId)
-                    .Select(x => x.Name).SingleAsync(), "TFM-" + Guid.NewGuid().ToString("N"));
+                    .Select(x => x.Name).SingleAsync(), "TFM-" + Guid.NewGuid().ToString("N"), changes);
+                if (root != null)
+                {
+                    XNamespace ns = xml.Name.Namespace;
+                    var customer = XElement.Parse(root.SubmissionXml!).Element(ns + "vevo");
+                    if (customer == null) return Fail("Az eredeti vevőadatok hiányoznak.");
+                    xml.Element(ns + "vevo")!.ReplaceWith(customer);
+                    // Keep the buyer snapshot from the original submission.
+                }
                 draft.ExternalId = xml.Descendants().Single(x => x.Name.LocalName == "szamlaKulsoAzon").Value;
                 draft.SubmissionXml = xml.ToString();
                 // Commit before the HTTP request. A resumed operation only queries its external ID.
@@ -89,6 +114,7 @@ public sealed partial class InvoiceIssuingService(IDbContextFactory<AccountingDb
                     return Fail("A kiállítás eredménye még nem igazolható. Használd az Eredmény ellenőrzése műveletet. " + SafeError(invoice));
                 draft.InvoiceNumber = number;
                 draft.InvoiceXml = invoice.ToString();
+                if (root != null) root.ReversalState = "Corrected";
                 await db.SaveChangesAsync();
             }
             else invoice = XElement.Parse(draft.InvoiceXml);
@@ -155,7 +181,7 @@ public sealed partial class InvoiceIssuingService(IDbContextFactory<AccountingDb
         return XElement.Load(reader);
     }
 
-    public static XElement BuildXml(InvoiceDraft draft, Partner buyer, CompanyInvoiceSettings settings, string payment, string externalId)
+    public static XElement BuildXml(InvoiceDraft draft, Partner buyer, CompanyInvoiceSettings settings, string payment, string externalId, List<DraftLine>? changes = null)
     {
         XNamespace ns = "http://www.szamlazz.hu/xmlszamla";
         XElement E(string name, object? value) => new(ns + name, value);
@@ -171,15 +197,23 @@ public sealed partial class InvoiceIssuingService(IDbContextFactory<AccountingDb
             E("fejlec", new object[] { E("keltDatum", D(draft.IssueDate)), E("teljesitesDatum", D(draft.PerformanceDate)),
                 E("fizetesiHataridoDatum", D(draft.DueDate)), E("fizmod", payment), E("penznem", "HUF"),
                 E("szamlaNyelve", "hu"), E("megjegyzes", draft.Notes), E("arfolyamBank", ""), E("arfolyam", 0),
-                E("rendelesSzam", ""), E("elolegszamla", false), E("vegszamla", false), E("helyesbitoszamla", false),
-                E("helyesbitettSzamlaszam", ""), E("dijbekero", false), E("szallitolevel", false),
+                E("rendelesSzam", ""), E("elolegszamla", false), E("vegszamla", false), E("helyesbitoszamla", draft.CorrectionOf != null),
+                E("helyesbitettSzamlaszam", draft.CorrectionOf ?? ""), E("dijbekero", false), E("szallitolevel", false),
                 E("szamlaszamElotag", settings.Prefix) }),
             E("elado", new object[] { E("bank", settings.BankName), E("bankszamlaszam", settings.BankAccount),
                 E("emailReplyto", ""), E("emailTargy", ""), E("emailSzoveg", "") }), customer,
-            E("tetelek", draft.Lines.Select(line => E("tetel", new object[] { E("megnevezes", line.Name),
+            BuildLines(draft.CorrectionOf == null ? draft.Lines :
+                changes is { Count: > 0 } ? changes : throw new InvalidOperationException("Hiányzó helyesbítő tételek.")));
+    }
+
+    private static XElement BuildLines(IEnumerable<DraftLine> lines)
+    {
+        XNamespace ns = "http://www.szamlazz.hu/xmlszamla";
+        XElement E(string name, object? value) => new(ns + name, value);
+        return E("tetelek", lines.Select(line => E("tetel", new object[] { E("megnevezes", line.Name),
                 E("mennyiseg", line.Quantity), E("mennyisegiEgyseg", line.Unit),
                 E("nettoEgysegar", decimal.Round(line.Net / line.Quantity, 6, MidpointRounding.AwayFromZero)),
                 E("afakulcs", line.VatCode), E("nettoErtek", line.Net), E("afaErtek", line.Gross-line.Net),
-                E("bruttoErtek", line.Gross), E("megjegyzes", line.Notes) }))));
+                E("bruttoErtek", line.Gross), E("megjegyzes", line.Notes) })));
     }
 }

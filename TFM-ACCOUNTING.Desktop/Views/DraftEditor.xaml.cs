@@ -33,7 +33,7 @@ public partial class DraftEditor : Window
         Issuer.SelectedValue = draft.OwnCompanyId;
         Payment.ItemsSource = list.Methods.Where(x => x.Active);
         Payment.SelectedValue = draft.PaymentMethodId;
-        if (draft.Id == 0)
+        if (draft.Id == 0 && draft.OwnCompanyId == 0)
         {
             Issuer.SelectedItem = catalog.Companies.FirstOrDefault(x => x.Active);
             Payment.SelectedItem = list.Methods.FirstOrDefault(x => x.Active && x.Id == 1) ?? list.Methods.FirstOrDefault(x => x.Active);
@@ -49,6 +49,13 @@ public partial class DraftEditor : Window
         {
             automaticNote = DraftService.AccountingNote(draft.PeriodStart, draft.PeriodEnd);
             if (string.IsNullOrWhiteSpace(Notes.Text)) Notes.Text = automaticNote;
+        }
+        if (draft.CorrectionOf != null)
+        {
+            Heading.Text = $"Helyesbítés · {draft.CorrectionOf} · Add meg a javított tételeket";
+            IssueNow.Content = "Helyesbítő számla kiállítása";
+            Issuer.IsEnabled = Buyer.IsEnabled = Payment.IsEnabled = Continuous.IsEnabled = false;
+            Start.IsEnabled = End.IsEnabled = Performance.IsEnabled = false;
         }
         inputs = new(draft.Lines.Select(line => new LineInput(line)));
         Lines.ItemsSource = inputs;
@@ -90,12 +97,12 @@ public partial class DraftEditor : Window
         Totals.Text = "";
         foreach (var input in inputs) input.Display("-");
         DateWarning.Text = "";
-        Performance.IsEnabled = Continuous.IsChecked != true;
+        Performance.IsEnabled = draft.CorrectionOf == null && Continuous.IsChecked != true;
         if (Issue.SelectedDate is not DateTime issue || Due.SelectedDate is not DateTime due ||
             Start.SelectedDate is not DateTime start || End.SelectedDate is not DateTime end || start > end)
             return Fail("Ellenőrizd a dátumokat.");
         UpdateNote(DateOnly.FromDateTime(start), DateOnly.FromDateTime(end));
-        if (Continuous.IsChecked == true)
+        if (draft.CorrectionOf == null && Continuous.IsChecked == true)
         {
             Performance.SelectedDate = due;
             var suggested = DraftService.Performance(DateOnly.FromDateTime(issue),
@@ -109,7 +116,7 @@ public partial class DraftEditor : Window
         var vat = list.VatPeriods.Where(x => x.OwnCompanyId == company && x.EffectiveFrom <= day).MaxBy(x => x.EffectiveFrom);
         if (vat is null) return Fail("A teljesítés napjára nincs beállítva áfastátusz.");
         string? lineError = null;
-        if (inputs.Count == 0) return Fail("Adj hozzá legalább egy tételt.");
+        if (inputs.Count == 0 && draft.CorrectionOf == null) return Fail("Adj hozzá legalább egy tételt.");
         var edits = new List<DraftEditLine>();
         decimal gross = 0, net = 0;
         foreach (var input in inputs)
@@ -125,6 +132,15 @@ public partial class DraftEditor : Window
         }
         if (lineError is not null) return Fail(lineError);
         Totals.Text = string.Format(Hu, "Nettó {0:N2} Ft     Áfa {1:N2} Ft     Bruttó {2:N2} Ft", net, gross-net, gross);
+        if (draft.CorrectionOf != null)
+        {
+            var before = list.Items.Single(x => x.Id == draft.PreviousInvoiceId).Lines.Sum(x => x.Gross);
+            var delta = gross - before;
+            Totals.FontSize = 14;
+            Totals.Text = string.Format(Hu, "Eddig {0:N2} Ft    Javítva {1:N2} Ft    Különbözet {2:+#,0.00;-#,0.00;0.00} Ft", before, gross, delta);
+            Totals.Foreground = delta < 0 ? System.Windows.Media.Brushes.Firebrick :
+                delta > 0 ? System.Windows.Media.Brushes.DarkGreen : (System.Windows.Media.Brush)FindResource("Ink");
+        }
         if (draft.Id == 0 && Buyer.SelectedValue is not int) return Fail("Válassz vevőt.");
         Feedback.Text = "";
         return new(company, payment, DateOnly.FromDateTime(issue), DateOnly.FromDateTime(due),
@@ -157,6 +173,7 @@ public partial class DraftEditor : Window
         inputs.Remove(input);
         Refresh();
     }
+    public InvoiceDraft? SavedDraft { get; private set; }
     public InvoiceDraft? RequestedInvoice { get; private set; }
 
     private async void Save(object sender, RoutedEventArgs e)
@@ -170,6 +187,7 @@ public partial class DraftEditor : Window
             var response = await service.ChangeAsync(draft, edit, value => saved = value);
             if (!response.IsSuccess) { Feedback.Text = response.Message; return; }
             saving = false;
+            SavedDraft = saved;
             if (sender == IssueNow) RequestedInvoice = saved;
             DialogResult = true;
         }
