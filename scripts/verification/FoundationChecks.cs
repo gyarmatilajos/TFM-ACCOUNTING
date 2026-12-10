@@ -190,8 +190,8 @@ var renderThread = new Thread(() =>
         var noteBox = (System.Windows.Controls.TextBox)draftWindow.FindName("Notes");
         Check(noteBox.Text == "Számviteli teljesítés 2026 november", "Initial accounting note failed.");
         noteBox.AppendText(Environment.NewLine + "Kézi szöveg");
-        var move = (System.Windows.Controls.Button)draftWindow.FindName("NextMonth");
-        move.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        ((System.Windows.Controls.DatePicker)draftWindow.FindName("Start")).SelectedDate = new DateTime(2026,12,1);
+        ((System.Windows.Controls.DatePicker)draftWindow.FindName("End")).SelectedDate = new DateTime(2026,12,31);
         Check(noteBox.Text == "Számviteli teljesítés 2026 december" + Environment.NewLine + "Kézi szöveg", "Period change lost note.");
         var duePicker = (System.Windows.Controls.DatePicker)draftWindow.FindName("Due");
         duePicker.SelectedDate = new DateTime(2026, 12, 10);

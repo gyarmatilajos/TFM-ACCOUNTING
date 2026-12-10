@@ -15,7 +15,7 @@ public partial class DraftEditor : Window
     private readonly System.Collections.ObjectModel.ObservableCollection<LineInput> inputs;
     private bool saving;
     private string? automaticNote;
-    private bool changingPeriod;
+
 
     public DraftEditor(DraftService service, InvoiceDraft draft, CatalogData catalog, DraftList list)
     {
@@ -53,7 +53,9 @@ public partial class DraftEditor : Window
         inputs = new(draft.Lines.Select(line => new LineInput(line)));
         Lines.ItemsSource = inputs;
         foreach (var date in new[] { Issue, Due, Start, End, Performance })
-            date.SelectedDateChanged += (_, _) => { if (!changingPeriod) Refresh(); };
+            date.SelectedDateChanged += (_, _) => Refresh();
+        Buyer.SelectionChanged += (_, _) => Refresh();
+        Payment.SelectionChanged += (_, _) => Refresh();
         Issuer.SelectionChanged += (_, _) => Refresh();
         Continuous.Click += (_, _) => Refresh();
         Lines.AddHandler(System.Windows.Controls.TextBox.TextChangedEvent,
@@ -61,20 +63,6 @@ public partial class DraftEditor : Window
         Lines.AddHandler(System.Windows.Controls.ComboBox.SelectionChangedEvent,
             new System.Windows.Controls.SelectionChangedEventHandler((_, _) => QueueRefresh()));
         Closing += (_, e) => e.Cancel = saving;
-        Refresh();
-    }
-
-    private void MovePeriod(object sender, RoutedEventArgs e)
-    {
-        var reference = Start.SelectedDate ?? draft.PeriodStart.ToDateTime(TimeOnly.MinValue);
-        var first = new DateTime(reference.Year, reference.Month, 1);
-        var shift = sender == PreviousMonth ? -1 : sender == NextMonth ? 1 : 0;
-        if ((shift < 0 && first == DateTime.MinValue) || (shift > 0 && first.Year == 9999 && first.Month == 12)) return;
-        first = first.AddMonths(shift);
-        changingPeriod = true;
-        Start.SelectedDate = first;
-        End.SelectedDate = first.AddDays(DateTime.DaysInMonth(first.Year, first.Month) - 1);
-        changingPeriod = false;
         Refresh();
     }
 
@@ -100,6 +88,7 @@ public partial class DraftEditor : Window
     private DraftEdit? Refresh()
     {
         Totals.Text = "";
+        foreach (var input in inputs) input.Display("-");
         DateWarning.Text = "";
         Performance.IsEnabled = Continuous.IsChecked != true;
         if (Issue.SelectedDate is not DateTime issue || Due.SelectedDate is not DateTime due ||
@@ -119,22 +108,24 @@ public partial class DraftEditor : Window
         var day = DateOnly.FromDateTime(performance);
         var vat = list.VatPeriods.Where(x => x.OwnCompanyId == company && x.EffectiveFrom <= day).MaxBy(x => x.EffectiveFrom);
         if (vat is null) return Fail("A teljesítés napjára nincs beállítva áfastátusz.");
-        if (draft.Id == 0 && Buyer.SelectedValue is not int) return Fail("Válassz vevőt.");
+        string? lineError = null;
         if (inputs.Count == 0) return Fail("Adj hozzá legalább egy tételt.");
         var edits = new List<DraftEditLine>();
         decimal gross = 0, net = 0;
         foreach (var input in inputs)
         {
-            if (!input.TryRead(out var line)) return Fail("Ellenőrizd a mennyiséget és az egységárat.");
+            if (!input.TryRead(out var line)) { lineError ??= "Ellenőrizd a mennyiséget és az egységárat."; continue; }
             var amount = decimal.Round(line.Price * line.Quantity, 2, MidpointRounding.AwayFromZero);
-            if (amount is <= 0 or >= 1000000000000000000m) return Fail("Érvénytelen sorösszeg.");
+            if (amount is <= 0 or >= 1000000000000000000m) { lineError ??= "Érvénytelen sorösszeg."; continue; }
             var code = vat.IsExempt ? "AAM" : line.Vat;
             input.Display(code + "\n" + amount.ToString("N2", Hu) + " Ft");
             gross += amount;
             net += DraftService.Net(amount, code);
             edits.Add(line);
         }
+        if (lineError is not null) return Fail(lineError);
         Totals.Text = string.Format(Hu, "Nettó {0:N2} Ft     Áfa {1:N2} Ft     Bruttó {2:N2} Ft", net, gross-net, gross);
+        if (draft.Id == 0 && Buyer.SelectedValue is not int) return Fail("Válassz vevőt.");
         Feedback.Text = "";
         return new(company, payment, DateOnly.FromDateTime(issue), DateOnly.FromDateTime(due),
             DateOnly.FromDateTime(start), DateOnly.FromDateTime(end), Continuous.IsChecked == true, day, Notes.Text, edits.ToArray(), Buyer.SelectedValue as int?);
@@ -143,7 +134,6 @@ public partial class DraftEditor : Window
     private DraftEdit? Fail(string message)
     {
         Feedback.Text = message;
-        foreach (var input in inputs) input.Display("–");
         return null;
     }
 
@@ -167,6 +157,8 @@ public partial class DraftEditor : Window
         inputs.Remove(input);
         Refresh();
     }
+    public InvoiceDraft? RequestedInvoice { get; private set; }
+
     private async void Save(object sender, RoutedEventArgs e)
     {
         if (saving || Refresh() is not { } edit) return;
@@ -174,9 +166,11 @@ public partial class DraftEditor : Window
         IsEnabled = false;
         try
         {
-            var response = await service.ChangeAsync(draft, edit);
+            InvoiceDraft? saved = null;
+            var response = await service.ChangeAsync(draft, edit, value => saved = value);
             if (!response.IsSuccess) { Feedback.Text = response.Message; return; }
             saving = false;
+            if (sender == IssueNow) RequestedInvoice = saved;
             DialogResult = true;
         }
         finally { saving = false; IsEnabled = true; }

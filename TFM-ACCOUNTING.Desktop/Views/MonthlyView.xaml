@@ -3,6 +3,63 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:ui="clr-namespace:TFM_ACCOUNTING.Desktop.Views" Language="hu-HU">
     <UserControl.Resources>
+        <Style x:Key="InvoiceDots" TargetType="Button">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{StaticResource MutedInk}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="InvoiceMenu" TargetType="ContextMenu">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="White" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="9" Padding="5">
+                            <ItemsPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="MenuItem">
+                        <Setter Property="FontFamily" Value="Segoe UI"/>
+                        <Setter Property="FontSize" Value="14"/>
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="MenuItem">
+                                    <Border x:Name="Surface" Background="Transparent" CornerRadius="6" Padding="12,9">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                            <ContentPresenter ContentSource="Header"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter TargetName="Surface" Property="Background" Value="#FCEDED"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="Button" BasedOn="{StaticResource RoundedButton}"/>
         <Style TargetType="ComboBox" BasedOn="{StaticResource FilterComboBox}">
             <Setter Property="Height" Value="36"/>
@@ -11,6 +68,7 @@
             <Setter Property="SelectedValuePath" Value="Id"/>
         </Style>
     </UserControl.Resources>
+    <Grid>
     <DockPanel Margin="24">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,18">
             <Button DockPanel.Dock="Right" Content="Frissítés" Click="Refresh" ui:AccountingUi.Glyph="&#xE72C;"/>
@@ -70,13 +128,34 @@
         <Grid>
             <DataGrid x:Name="DraftGrid" Visibility="Collapsed" IsReadOnly="True" AutoGenerateColumns="False" HeadersVisibility="Column" SelectionMode="Single" MinRowHeight="48" MouseDoubleClick="OpenDraft">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Bizonylat" Binding="{Binding Identifier}" Width="140" ElementStyle="{StaticResource TableText}"/>
+                    <DataGridTemplateColumn Header="Bizonylat" Width="155" SortMemberPath="Identifier">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="8,3" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Identifier}"/>
+                                    <Border Background="{Binding BadgeColor}" CornerRadius="7" HorizontalAlignment="Left"
+                                            Visibility="{Binding BadgeVisibility}" Padding="6,1">
+                                        <TextBlock Text="{Binding Badge}" Foreground="#162C40" FontSize="12" TextWrapping="Wrap"/>
+                                    </Border>
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Vevő" Binding="{Binding Buyer}" Width="2*" ElementStyle="{StaticResource TableText}"/>
                     <DataGridTextColumn Header="Saját cég" Binding="{Binding Company}" Width="*" ElementStyle="{StaticResource TableText}"/>
                     <DataGridTextColumn Header="Teljesítés" Binding="{Binding Draft.PerformanceDate, StringFormat=yyyy.MM.dd.}" Width="115" ElementStyle="{StaticResource TableText}"/>
                     <DataGridTextColumn Header="Határidő" Binding="{Binding Draft.DueDate, StringFormat=yyyy.MM.dd.}" Width="115" ElementStyle="{StaticResource TableText}"/>
                     <DataGridTextColumn Header="Tételek" Binding="{Binding Draft.Lines.Count}" Width="75" ElementStyle="{StaticResource TableText}"/>
                     <DataGridTextColumn Header="Bruttó összeg" Binding="{Binding Gross, StringFormat={}{0:N2} Ft}" Width="155" ElementStyle="{StaticResource AmountText}"/>
+                    <DataGridTemplateColumn x:Name="ActionsColumn" Width="42" CanUserResize="False">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Content="⋮" FontSize="20" Padding="4,0" Width="32" ToolTip="Számlaműveletek"
+                                        Style="{StaticResource InvoiceDots}" AutomationProperties.Name="Számlaműveletek" Visibility="{Binding MenuVisibility}"
+                                        Click="ShowInvoiceMenu"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                 </DataGrid.Columns>
             </DataGrid>
             <DataGrid x:Name="Rows" IsReadOnly="True" AutoGenerateColumns="False" HeadersVisibility="Column"
@@ -121,4 +200,57 @@
             <TextBlock x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource MutedInk}" TextWrapping="Wrap" Margin="24"/>
         </Grid>
     </DockPanel>
+        <Grid x:Name="AgentWait" Visibility="Collapsed" Background="#550D2035" Panel.ZIndex="10">
+            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="White"
+                    CornerRadius="14" Padding="32,24" BorderBrush="{StaticResource Outline}" BorderThickness="1">
+                <StackPanel>
+                    <Viewbox Width="176" Height="40">
+                        <Canvas Width="141" Height="32">
+                        <Path Fill="#1B2C32" Data="F1 M41.068 18.1206C40.824 17.8646 40.498 17.6386 40.09 17.4446C39.682 17.2506 39.186 17.0726 38.6 16.9146C38.15 16.7926 37.792 16.6826 37.53 16.5846C37.268 16.4866 37.07 16.4026 36.936 16.3286C36.814 16.2426 36.72 16.1406 36.652 16.0186C36.584 15.8966 36.552 15.7686 36.552 15.6346C36.552 15.5006 36.58 15.3786 36.634 15.2686C36.688 15.1586 36.77 15.0646 36.88 14.9846C36.99 14.9046 37.126 14.8466 37.292 14.8106C37.456 14.7746 37.642 14.7566 37.85 14.7566C38.082 14.7566 38.344 14.8046 38.636 14.9026C38.928 15.0006 39.212 15.1346 39.486 15.3046C39.67 15.4206 39.844 15.5426 40.002 15.6746C40.132 15.7806 40.322 15.7666 40.434 15.6406L41.404 14.5686C41.524 14.4366 41.512 14.2326 41.378 14.1166C41.13 13.9026 40.852 13.7106 40.546 13.5426C40.138 13.3166 39.696 13.1426 39.22 13.0226C38.744 12.9006 38.256 12.8406 37.758 12.8406C37.26 12.8406 36.782 12.9106 36.332 13.0506C35.88 13.1906 35.482 13.3886 35.134 13.6446C34.786 13.9006 34.516 14.2086 34.32 14.5686C34.124 14.9286 34.028 15.3266 34.028 15.7666C34.028 16.1326 34.086 16.4646 34.202 16.7626C34.318 17.0606 34.486 17.3386 34.704 17.5946C34.96 17.8626 35.304 18.1026 35.736 18.3166C36.168 18.5306 36.696 18.7166 37.318 18.8746C37.72 18.9846 38.05 19.0846 38.306 19.1766C38.562 19.2686 38.75 19.3506 38.872 19.4226C39.092 19.5686 39.2 19.7766 39.2 20.0446C39.2 20.1786 39.172 20.3026 39.118 20.4186C39.064 20.5346 38.98 20.6326 38.872 20.7106C38.762 20.7906 38.632 20.8506 38.48 20.8926C38.328 20.9346 38.16 20.9566 37.978 20.9566C37.514 20.9566 37.052 20.8686 36.588 20.6906C36.206 20.5446 35.858 20.3226 35.542 20.0246C35.426 19.9146 35.244 19.9086 35.12 20.0126L33.962 21.0006C33.824 21.1186 33.812 21.3306 33.938 21.4606C34.332 21.8666 34.822 22.1946 35.408 22.4446C36.108 22.7426 36.91 22.8926 37.812 22.8926C38.544 22.8926 39.202 22.7586 39.786 22.4906C40.372 22.2226 40.83 21.8566 41.166 21.3946C41.502 20.9326 41.668 20.4006 41.668 19.8046C41.668 19.4646 41.62 19.1526 41.522 18.8726C41.424 18.5926 41.272 18.3426 41.064 18.1226L41.068 18.1206Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M50.3976 20.5705H46.0136L50.4036 14.7665C50.4256 14.7365 50.4376 14.7005 50.4376 14.6645V13.2085C50.4376 13.1145 50.3616 13.0405 50.2696 13.0405H42.8936C42.7996 13.0405 42.7256 13.1165 42.7256 13.2085V15.0105C42.7256 15.1045 42.8016 15.1785 42.8936 15.1785H47.2616L42.7596 21.0185C42.7376 21.0485 42.7256 21.0845 42.7256 21.1205V22.5405C42.7256 22.6345 42.8016 22.7085 42.8936 22.7085H50.3976C50.4916 22.7085 50.5656 22.6325 50.5656 22.5405V20.7385C50.5656 20.6445 50.4896 20.5705 50.3976 20.5705Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M61.1284 13.0384H59.1844C59.0104 13.0384 58.8684 13.1804 58.8684 13.3544V14.3104C58.6824 14.0564 58.4684 13.8264 58.2204 13.6244C57.9224 13.3804 57.5744 13.1884 57.1784 13.0484C56.7824 12.9084 56.3464 12.8384 55.8704 12.8384C55.0304 12.8384 54.2804 13.0524 53.6224 13.4784C52.9644 13.9044 52.4444 14.4964 52.0604 15.2524C51.6764 16.0084 51.4844 16.8724 51.4844 17.8484C51.4844 18.8244 51.6724 19.6884 52.0504 20.4444C52.4284 21.2004 52.9404 21.7964 53.5864 22.2364C54.2324 22.6744 54.9584 22.8944 55.7624 22.8944C56.2124 22.8944 56.6404 22.8244 57.0424 22.6844C57.4444 22.5444 57.8064 22.3544 58.1304 22.1184C58.4024 21.9184 58.6364 21.6924 58.8344 21.4444V22.3964C58.8344 22.5704 58.9764 22.7124 59.1504 22.7124H61.1324C61.3064 22.7124 61.4484 22.5704 61.4484 22.3964V13.3584C61.4484 13.1844 61.3064 13.0424 61.1324 13.0424L61.1284 13.0384ZM58.6024 19.3164C58.4004 19.7364 58.1184 20.0624 57.7524 20.2944C57.3864 20.5264 56.9604 20.6424 56.4724 20.6424C55.9844 20.6424 55.5804 20.5264 55.2204 20.2944C54.8604 20.0624 54.5784 19.7364 54.3704 19.3164C54.1624 18.8964 54.0604 18.4064 54.0604 17.8444C54.0604 17.2824 54.1644 16.8144 54.3704 16.4004C54.5784 15.9864 54.8604 15.6604 55.2204 15.4224C55.5804 15.1844 55.9964 15.0664 56.4724 15.0664C56.9484 15.0664 57.3864 15.1844 57.7524 15.4224C58.1184 15.6604 58.4004 15.9864 58.6024 16.4004C58.8024 16.8144 58.9044 17.2964 58.9044 17.8444C58.9044 18.3924 58.8044 18.8964 58.6024 19.3164Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M76.606 13.3042C76.106 13.0062 75.478 12.8562 74.724 12.8562C74.408 12.8562 74.084 12.9042 73.756 13.0022C73.426 13.1002 73.11 13.2342 72.806 13.4042C72.502 13.5742 72.226 13.7822 71.984 14.0262C71.788 14.2222 71.622 14.4342 71.48 14.6602C71.346 14.3362 71.186 14.0602 70.996 13.8342C70.716 13.5002 70.374 13.2522 69.972 13.0942C69.57 12.9362 69.118 12.8562 68.62 12.8562C68.29 12.8562 67.962 12.9082 67.632 13.0122C67.302 13.1162 66.992 13.2582 66.7 13.4422C66.408 13.6242 66.148 13.8442 65.924 14.1002C65.862 14.1702 65.806 14.2422 65.752 14.3142L65.724 13.3462C65.718 13.1762 65.578 13.0402 65.408 13.0402H63.526C63.352 13.0402 63.21 13.1822 63.21 13.3562V22.3942C63.21 22.5682 63.352 22.7102 63.526 22.7102H65.508C65.682 22.7102 65.824 22.5682 65.824 22.3942V16.9162C65.824 16.6602 65.872 16.4222 65.97 16.2042C66.068 15.9842 66.202 15.7922 66.372 15.6282C66.542 15.4642 66.746 15.3362 66.984 15.2442C67.222 15.1522 67.48 15.1062 67.76 15.1062C68.1 15.1062 68.388 15.1802 68.62 15.3262C68.852 15.4722 69.028 15.6882 69.15 15.9742C69.272 16.2602 69.332 16.6042 69.332 17.0062V22.3922C69.332 22.5662 69.474 22.7082 69.648 22.7082H71.63C71.804 22.7082 71.946 22.5662 71.946 22.3922V16.9322C71.946 16.6762 71.994 16.4362 72.092 16.2102C72.19 15.9842 72.326 15.7902 72.504 15.6262C72.68 15.4622 72.888 15.3342 73.126 15.2422C73.364 15.1502 73.622 15.1042 73.904 15.1042C74.27 15.1042 74.568 15.1742 74.8 15.3142C75.032 15.4542 75.208 15.6642 75.33 15.9442C75.452 16.2242 75.512 16.5842 75.512 17.0222V22.3902C75.512 22.5642 75.654 22.7062 75.828 22.7062H77.792C77.966 22.7062 78.108 22.5642 78.108 22.3902V16.8382C78.108 15.9722 77.982 15.2422 77.734 14.6442C77.484 14.0482 77.11 13.6002 76.61 13.3002L76.606 13.3042Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M80.1324 9.18262H82.0964C82.2704 9.18262 82.4124 9.32462 82.4124 9.49862V22.3926C82.4124 22.5666 82.2704 22.7086 82.0964 22.7086H80.1344C79.9604 22.7086 79.8184 22.5666 79.8184 22.3926V9.49862C79.8184 9.32462 79.9604 9.18262 80.1344 9.18262H80.1324Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M103.18 20.5705H98.9443L103.304 14.8065C103.346 14.7525 103.368 14.6845 103.368 14.6165V13.3565C103.368 13.1825 103.226 13.0405 103.052 13.0405H95.9703C95.7963 13.0405 95.6543 13.1825 95.6543 13.3565V14.8625C95.6543 15.0365 95.7963 15.1785 95.9703 15.1785H100.19L95.7203 20.9785C95.6783 21.0345 95.6543 21.1025 95.6543 21.1725V22.3945C95.6543 22.5685 95.7963 22.7105 95.9703 22.7105H103.18C103.354 22.7105 103.496 22.5685 103.496 22.3945V20.8885C103.496 20.7145 103.354 20.5725 103.18 20.5725V20.5705Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M112.192 13.0386H105.11C104.936 13.0386 104.794 13.1806 104.794 13.3546V14.8606C104.794 15.0346 104.936 15.1766 105.11 15.1766H109.33L104.86 20.9766C104.818 21.0326 104.794 21.1006 104.794 21.1706V22.3926C104.794 22.5666 104.936 22.7086 105.11 22.7086H111.336C111.51 22.7086 111.652 22.5666 111.652 22.3926V20.8866C111.65 20.7126 111.508 20.5706 111.334 20.5706H108.084L112.444 14.8066C112.486 14.7526 112.508 14.6846 112.508 14.6166V13.3566C112.508 13.1826 112.366 13.0406 112.192 13.0406V13.0386Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M114.174 19.8201C113.736 19.8201 113.378 19.9641 113.104 20.2501C112.83 20.5361 112.692 20.9061 112.692 21.3561C112.692 21.8561 112.82 22.2401 113.076 22.5081C113.332 22.7761 113.698 22.9101 114.172 22.9101C114.61 22.9101 114.964 22.7661 115.232 22.4801C115.5 22.1941 115.634 21.8201 115.634 21.3561C115.634 20.8681 115.506 20.4901 115.25 20.2221C114.994 19.9541 114.634 19.8201 114.172 19.8201H114.174Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M124.082 13.2766C123.588 12.9846 122.976 12.8386 122.244 12.8386C121.708 12.8386 121.196 12.9486 120.708 13.1686C120.22 13.3886 119.804 13.6766 119.456 14.0366C119.38 14.1146 119.312 14.1946 119.246 14.2766V9.49862C119.246 9.32462 119.104 9.18262 118.93 9.18262H117.004C116.83 9.18262 116.688 9.32462 116.688 9.49862V22.3926C116.688 22.5666 116.83 22.7086 117.004 22.7086H118.968C119.142 22.7086 119.284 22.5666 119.284 22.3926V16.8966C119.284 16.6406 119.336 16.4026 119.44 16.1846C119.544 15.9646 119.684 15.7706 119.86 15.6006C120.036 15.4306 120.25 15.2986 120.5 15.2066C120.75 15.1146 121.02 15.0686 121.314 15.0686C121.68 15.0566 121.988 15.1166 122.238 15.2506C122.488 15.3846 122.674 15.5986 122.796 15.8906C122.918 16.1826 122.978 16.5486 122.978 16.9866V22.3926C122.978 22.5666 123.12 22.7086 123.294 22.7086H125.258C125.432 22.7086 125.574 22.5666 125.574 22.3926V16.7866C125.574 15.9206 125.448 15.1926 125.2 14.6026C124.95 14.0126 124.578 13.5706 124.084 13.2766H124.082Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M135.947 13.0386H133.703C133.605 13.0386 133.527 13.1166 133.527 13.2146V18.8326C133.527 19.1006 133.479 19.3506 133.381 19.5826C133.283 19.8146 133.147 20.0146 132.969 20.1866C132.793 20.3566 132.585 20.4886 132.347 20.5806C132.109 20.6726 131.851 20.7186 131.571 20.7186C131.181 20.7186 130.851 20.6326 130.583 20.4626C130.315 20.2926 130.107 20.0446 129.961 19.7226C129.815 19.4006 129.741 19.0186 129.741 18.5806V13.2186C129.741 13.1206 129.663 13.0426 129.565 13.0426H127.321C127.223 13.0426 127.145 13.1206 127.145 13.2186V19.0026C127.145 19.8186 127.283 20.5166 127.557 21.0946C127.831 21.6726 128.221 22.1186 128.727 22.4286C129.233 22.7386 129.839 22.8946 130.545 22.8946C131.093 22.8946 131.605 22.7906 132.081 22.5846C132.557 22.3766 132.965 22.0906 133.305 21.7246C133.409 21.6126 133.505 21.4946 133.591 21.3746L133.645 22.5446C133.649 22.6386 133.727 22.7126 133.821 22.7126H135.945C136.043 22.7126 136.121 22.6346 136.121 22.5366V13.2186C136.121 13.1206 136.043 13.0426 135.945 13.0426L135.947 13.0386Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M87.2536 11.8443L91.7436 11.2563C91.8196 11.2443 91.8756 11.1783 91.8776 11.1023L91.8936 9.25032C91.8936 9.14032 91.7856 9.06232 91.6816 9.10032L87.1736 10.4243C87.1136 10.4463 87.0736 10.5003 87.0696 10.5643V11.6803C87.0636 11.7803 87.1536 11.8623 87.2516 11.8463L87.2536 11.8443Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M54.776 11.8443L59.268 11.2563C59.344 11.2443 59.4 11.1783 59.402 11.1023L59.418 9.25032C59.418 9.14032 59.31 9.06232 59.206 9.10032L54.698 10.4243C54.638 10.4463 54.598 10.5003 54.594 10.5643V11.6803C54.588 11.7803 54.678 11.8623 54.776 11.8463V11.8443Z"/>
+                        <Path Fill="#1B2C32" Data="F1 M93.6245 13.0562H91.6805C91.5065 13.0562 91.3645 13.1982 91.3645 13.3722V14.3282C91.1785 14.0742 90.9645 13.8442 90.7165 13.6422C90.4185 13.3982 90.0705 13.2062 89.6745 13.0662C89.2785 12.9262 88.8425 12.8562 88.3665 12.8562C87.5265 12.8562 86.7765 13.0702 86.1185 13.4962C85.4605 13.9222 84.9405 14.5142 84.5565 15.2702C84.1725 16.0262 83.9805 16.8902 83.9805 17.8662C83.9805 18.8422 84.1685 19.7062 84.5465 20.4622C84.9245 21.2182 85.4365 21.8142 86.0825 22.2542C86.7285 22.6922 87.4545 22.9122 88.2585 22.9122C88.7085 22.9122 89.1365 22.8422 89.5385 22.7022C89.9405 22.5622 90.3025 22.3722 90.6265 22.1362C90.8985 21.9362 91.1325 21.7102 91.3305 21.4622V22.4142C91.3305 22.5882 91.4725 22.7302 91.6465 22.7302H93.6285C93.8025 22.7302 93.9445 22.5882 93.9445 22.4142V13.3762C93.9445 13.2022 93.8025 13.0602 93.6285 13.0602L93.6245 13.0562ZM91.0985 19.3342C90.8965 19.7542 90.6145 20.0802 90.2485 20.3122C89.8825 20.5442 89.4565 20.6602 88.9685 20.6602C88.4805 20.6602 88.0765 20.5442 87.7165 20.3122C87.3565 20.0802 87.0745 19.7542 86.8665 19.3342C86.6585 18.9142 86.5565 18.4242 86.5565 17.8622C86.5565 17.3002 86.6605 16.8322 86.8665 16.4182C87.0745 16.0042 87.3565 15.6782 87.7165 15.4402C88.0765 15.2022 88.4925 15.0842 88.9685 15.0842C89.4445 15.0842 89.8825 15.2022 90.2485 15.4402C90.6145 15.6782 90.8965 16.0042 91.0985 16.4182C91.2985 16.8322 91.4005 17.3142 91.4005 17.8622C91.4005 18.4102 91.3005 18.9142 91.0985 19.3342Z"/>
+                        <Path Fill="#FF6630" Data="F1 M22.517 8.4457V24.2657C22.517 24.6637 22.195 24.9857 21.797 24.9857H8.48698L8.40898 25.8797C8.37498 26.2717 8.66298 26.6197 9.05498 26.6597L23.399 28.1077C23.799 28.1477 24.153 27.8557 24.189 27.4557L25.815 9.4557C25.851 9.0577 25.557 8.7077 25.159 8.6717L22.515 8.4397L22.517 8.4457Z"/>
+                        <Path Fill="#FF6630" Data="F1 M4.27246 4.60403V22.716C4.27246 23.114 4.59446 23.436 4.99246 23.436H20.2445C20.6425 23.436 20.9645 23.114 20.9645 22.716V4.60403C20.9645 4.20603 20.6425 3.88403 20.2445 3.88403H4.99246C4.59446 3.88403 4.27246 4.20603 4.27246 4.60403ZM14.3705 11.634C14.3705 11.954 14.1125 12.212 13.7925 12.212H7.30446C6.98446 12.212 6.72646 11.954 6.72646 11.634V11.22C6.72646 10.9 6.98446 10.642 7.30446 10.642H13.7925C14.1125 10.642 14.3705 10.9 14.3705 11.22V11.634ZM18.5325 7.89603C18.5325 8.21603 18.2745 8.47403 17.9545 8.47403H7.24246C6.92246 8.47403 6.66446 8.21603 6.66446 7.89603V7.48203C6.66446 7.16203 6.92246 6.90403 7.24246 6.90403H17.9545C18.2745 6.90403 18.5325 7.16203 18.5325 7.48203V7.89603Z"/>
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="Várakozás a Számlázz.hu válaszára" Foreground="{StaticResource Ink}"
+                               FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,14"/>
+                    <Grid Width="260" Height="4" ClipToBounds="True">
+                        <Border Background="{StaticResource Workspace}" CornerRadius="2"/>
+                        <Border Width="80" Background="{StaticResource Accent}" CornerRadius="2" HorizontalAlignment="Left">
+                            <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsVisible" Value="True">
+                                            <Trigger.EnterActions>
+                                                <BeginStoryboard Name="WaitMotion">
+                                                    <Storyboard>
+                                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                                                            From="0" To="180" Duration="0:0:0.85" AutoReverse="True"
+                                                            AccelerationRatio="0.3" DecelerationRatio="0.3" RepeatBehavior="Forever"/>
+                                                    </Storyboard>
+                                                </BeginStoryboard>
+                                            </Trigger.EnterActions>
+                                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="WaitMotion"/></Trigger.ExitActions>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
 </UserControl>

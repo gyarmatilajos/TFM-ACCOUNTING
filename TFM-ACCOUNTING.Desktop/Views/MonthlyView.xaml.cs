@@ -20,7 +20,14 @@ public partial class MonthlyView : UserControl
     private sealed record DraftRow(InvoiceDraft Draft, string Buyer, string Company)
     {
         public string Identifier => Draft.InvoiceNumber ?? (Draft.ExternalId != null ? "Ellenőrzésre vár" : $"Piszkozat #{Draft.Id}");
-        public decimal Gross => Draft.Lines.Sum(x => x.Gross);
+        public decimal Gross => (Draft.OriginalNumber == null ? 1 : -1) * Draft.Lines.Sum(x => x.Gross);
+        public Visibility MenuVisibility => Draft.InvoiceNumber != null && Draft.ExternalId != null &&
+            Draft.ReversalState == null && Draft.OriginalNumber == null ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility BadgeVisibility => Draft.InvoiceNumber == null ? Visibility.Collapsed : Visibility.Visible;
+        public string Badge => Draft.OriginalNumber != null ? "Sztornó · " + Draft.OriginalNumber :
+            Draft.ReversalState switch { null => "Normál", "Done" => "Sztornózott", _ => "Sztornó ellenőrzése" };
+        public string BadgeColor => Draft.OriginalNumber != null ? "#E3E8EE" :
+            Draft.ReversalState switch { null => "#D4F5E4", "Done" => "#FFDCDC", _ => "#FFE9BE" };
     }
 
     public ServiceCatalog? Service { get; set; }
@@ -145,6 +152,7 @@ public partial class MonthlyView : UserControl
     {
         Notice.Text = "";
         var invoices = InvoicesTab.IsChecked == true;
+        ActionsColumn.Visibility = invoices ? Visibility.Visible : Visibility.Collapsed;
         EditDraftButton.Visibility = DeleteDraftButton.Visibility = invoices ? Visibility.Collapsed : Visibility.Visible;
         OpenPdfButton.Visibility = invoices ? Visibility.Visible : Visibility.Collapsed;
         IssueButton.Content = invoices ? "PDF pótlása" : "Számla kiállítása";
@@ -200,11 +208,12 @@ public partial class MonthlyView : UserControl
         var today = DateOnly.FromDateTime(DateTime.Today);
         var draft = new InvoiceDraft { IssueDate = today, DueDate = today.AddDays(8), PerformanceDate = today,
             PeriodStart = month, PeriodEnd = month.AddDays(DateTime.DaysInMonth(month.Year, month.Month) - 1) };
-        if (new DraftEditor(Drafts, draft, data, drafts) { Owner = Window.GetWindow(this) }.ShowDialog() != true) return;
+        var window = new DraftEditor(Drafts, draft, data, drafts) { Owner = Window.GetWindow(this) };
+        if (window.ShowDialog() != true) return;
         DraftsTab.IsChecked = true;
         Company.SelectedValue = Buyer.SelectedValue = 0;
         SwitchTab(sender, e);
-        await ReloadAsync();
+        await AfterEditorAsync(window);
     }
     private async void OpenDraft(object sender, RoutedEventArgs e)
     {
@@ -215,13 +224,65 @@ public partial class MonthlyView : UserControl
         if (window.ShowDialog() == true)
         {
             Company.SelectedValue = 0;
-            await ReloadAsync();
+            await AfterEditorAsync(window);
         }
+    }
+
+    private void ShowInvoiceMenu(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: DraftRow row } button || row.MenuVisibility != Visibility.Visible) return;
+        DraftGrid.SelectedItem = row;
+        var menu = new ContextMenu { Style = (Style)FindResource("InvoiceMenu"), VerticalOffset = 3, PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var item = new MenuItem { Header = "Számla sztornózása", Icon = "\uE7A7", Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(162, 56, 56)) };
+        item.Click += (_, _) => Reverse(row);
+        menu.Items.Add(item);
+        menu.IsOpen = true;
+    }
+
+    private void AgentWaiting(bool waiting) =>
+        AgentWait.Visibility = waiting ? Visibility.Visible : Visibility.Collapsed;
+
+    private async void Reverse(DraftRow row)
+    {
+        if (!IsEnabled || Issuing == null || Companies == null || Folder == null) return;
+        var dialog = new ReverseWindow { Owner = Window.GetWindow(this) };
+        dialog.Details.Text = $"{row.Identifier}  ·  {row.Company}\n{row.Buyer}\nBruttó {row.Gross:N2} Ft     Sztornó {(-row.Gross):N2} Ft";
+        dialog.Release.Visibility = row.Draft.Lines.Any(l => l.ServiceId != null) ? Visibility.Visible : Visibility.Collapsed;
+        if (dialog.ShowDialog() != true) return;
+        IsEnabled = false;
+        try
+        {
+            var company = (await Companies.GetAsync(row.Draft.OwnCompanyId)).Data;
+            if (company == null) { Notice.Text = "A saját cég nem érhető el."; return; }
+            var key = WindowsCredentials.ReadSecret("TFM Accounting/SzamlaAgent/" +
+                TFM_ACCOUNTING.Business.OwnCompanies.AgentVerification.NormalizeTaxNumber(company.TaxNumber));
+            var folder = Folder.Read().Data;
+            if (key == null || string.IsNullOrWhiteSpace(folder)) { Notice.Text = "Hiányzik az Agent-kulcs vagy a mappa."; return; }
+            var result = await Issuing.ReverseAsync(row.Draft, key, folder, dialog.Reason.Text,
+                dialog.Release.IsChecked == true && dialog.Release.Visibility == Visibility.Visible, AgentWaiting);
+            await ReloadAsync();
+            Notice.Text = result.Message;
+        }
+        finally { IsEnabled = true; }
     }
 
     private async void Issue(object sender, RoutedEventArgs e)
     {
-        if (Issuing is null || Companies is null || Folder is null || DraftGrid.SelectedItem is not DraftRow row) return;
+        if (DraftGrid.SelectedItem is DraftRow row) await IssueRowAsync(row);
+    }
+
+    private async Task AfterEditorAsync(DraftEditor window)
+    {
+        await ReloadAsync();
+        if (window.RequestedInvoice is not { } saved || data == null) return;
+        var buyer = data.Partners.FirstOrDefault(x => x.Id == saved.PartnerId);
+        if (buyer == null) { Notice.Text = "Piszkozat mentve. A vevő nem található."; return; }
+        await IssueRowAsync(new DraftRow(saved, buyer.Name, ""));
+    }
+
+    private async Task IssueRowAsync(DraftRow row)
+    {
+        if (Issuing is null || Companies is null || Folder is null) return;
         var company = (await Companies.GetAsync(row.Draft.OwnCompanyId)).Data;
         if (company == null) { Notice.Text = "A cég nem érhető el."; return; }
         var key = WindowsCredentials.ReadSecret("TFM Accounting/SzamlaAgent/" +
@@ -234,7 +295,7 @@ public partial class MonthlyView : UserControl
         IsEnabled = false;
         try
         {
-            var result = await Issuing.IssueAsync(row.Draft, key, folder.Data);
+            var result = await Issuing.IssueAsync(row.Draft, key, folder.Data, AgentWaiting);
             await ReloadAsync();
             Notice.Text = result.Message;
         }

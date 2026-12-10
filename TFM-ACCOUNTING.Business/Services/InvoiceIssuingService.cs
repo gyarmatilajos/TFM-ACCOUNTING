@@ -9,13 +9,13 @@ using TFM_ACCOUNTING.Data.Entities;
 
 namespace TFM_ACCOUNTING.Business.Services;
 
-public sealed class InvoiceIssuingService(IDbContextFactory<AccountingDbContext> factory)
+public sealed partial class InvoiceIssuingService(IDbContextFactory<AccountingDbContext> factory)
 {
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         { Timeout = TimeSpan.FromSeconds(60) };
     private static readonly XNamespace InvoiceNs = "http://www.szamlazz.hu/szamla";
 
-    public async Task<Response<InvoiceDraft>> IssueAsync(InvoiceDraft original, string key, string folder)
+    public async Task<Response<InvoiceDraft>> IssueAsync(InvoiceDraft original, string key, string folder, Action<bool>? waiting = null)
     {
         try
         {
@@ -67,7 +67,7 @@ public sealed class InvoiceIssuingService(IDbContextFactory<AccountingDbContext>
                     var request = XElement.Parse(draft.SubmissionXml!);
                     XNamespace ns = request.Name.Namespace;
                     request.Element(ns + "beallitasok")!.AddFirst(new XElement(ns + "szamlaagentkulcs", key));
-                    var issued = await Post(request, "action-xmlagentxmlfile");
+                    var issued = await Post(request, "action-xmlagentxmlfile", waiting);
                     if (issued.Descendants().Any(x => x.Name.LocalName == "sikeres" && x.Value == "false"))
                     {
                         // Explicit rejection permits correction. Ambiguous responses keep the external ID.
@@ -80,7 +80,7 @@ public sealed class InvoiceIssuingService(IDbContextFactory<AccountingDbContext>
                 XNamespace queryNs = "http://www.szamlazz.hu/xmlszamlaxml";
                 invoice = await Post(new XElement(queryNs + "xmlszamlaxml",
                     new XElement(queryNs + "szamlaagentkulcs", key), new XElement(queryNs + "pdf", true),
-                    new XElement(queryNs + "szamlaKulsoAzon", draft.ExternalId)), "action-szamla_agent_xml");
+                    new XElement(queryNs + "szamlaKulsoAzon", draft.ExternalId)), "action-szamla_agent_xml", waiting);
                 var issuer = invoice.Element(InvoiceNs + "szallito")?.Element(InvoiceNs + "adoszam")?.Value;
                 var number = invoice.Element(InvoiceNs + "alap")?.Element(InvoiceNs + "szamlaszam")?.Value;
                 if (invoice.Name != InvoiceNs + "szamla" || string.IsNullOrWhiteSpace(number) ||
@@ -93,7 +93,7 @@ public sealed class InvoiceIssuingService(IDbContextFactory<AccountingDbContext>
             }
             else invoice = XElement.Parse(draft.InvoiceXml);
 
-            var pdf = invoice.Element(InvoiceNs + "pdf")?.Value;
+            var pdf = invoice.Element(invoice.Name.Namespace + "pdf")?.Value;
             if (string.IsNullOrWhiteSpace(pdf)) return Fail("A számla kiállítva, de a PDF hiányzik. Próbáld újra a PDF mentését.");
             var bytes = Convert.FromBase64String(pdf);
             if (bytes.Length < 5 || Encoding.ASCII.GetString(bytes, 0, 5) != "%PDF-")
@@ -137,7 +137,14 @@ public sealed class InvoiceIssuingService(IDbContextFactory<AccountingDbContext>
         new string(value.Select(c => c < 32 || "<>:\"/\\|?*".Contains(c) ? '_' : c).ToArray())
             .Substring(0, Math.Min(value.Length, limit)).Trim().TrimEnd(' ', '.');
 
-    private static async Task<XElement> Post(XElement xml, string action)
+    private static async Task<XElement> Post(XElement xml, string action, Action<bool>? waiting)
+    {
+        waiting?.Invoke(true);
+        try { return await SendRequest(xml, action); }
+        finally { waiting?.Invoke(false); }
+    }
+
+    private static async Task<XElement> SendRequest(XElement xml, string action)
     {
         using var body = new MultipartFormDataContent();
         body.Add(new StringContent(xml.ToString(), Encoding.UTF8, "application/xml"), action, "request.xml");

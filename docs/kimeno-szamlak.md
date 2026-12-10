@@ -108,7 +108,7 @@ A Piszkozatok fülön dupla kattintással vagy a Szerkesztés gombbal nyitható 
 
 A szolgáltatás és a piszkozat meglévő `Continuous` mezőjének felirata Folyamatos teljesítés. Az új `DraftLineNotes` migráció a tételenkénti, legfeljebb 2000 karakteres megjegyzést tárolja. A számla és a tételek megjegyzése egymástól független.
 
-Folyamatos teljesítéskor a piszkozat megjegyzése az elszámolási időszakot követi, például „Számviteli teljesítés 2026 december”. Több hónapnál a kezdő és a záró hónap is szerepel. A program az automatikus első sort frissíti, a külön sorban hozzáírt szöveget megőrzi. A kézzel átírt megjegyzés elsőbbséget élvez. Az időszak naptárai mellett az előző, a teljes és a következő hónap is választható. Az időszak szerkesztése a fejadatot módosítja, az ajánlás eredeti hónapját, a mennyiséget és a díjat a program megtartja.
+Folyamatos teljesítéskor a piszkozat megjegyzése az elszámolási időszakot követi, például „Számviteli teljesítés 2026 december”. Több hónapnál a kezdő és a záró hónap is szerepel. A program az automatikus első sort frissíti, a külön sorban hozzáírt szöveget megőrzi. A kézzel átírt megjegyzés elsőbbséget élvez. Az időszak kezdete és vége a dátumválasztókkal módosítható. Az időszak szerkesztése a fejadatot módosítja, az ajánlás eredeti hónapját, a mennyiséget és a díjat a program megtartja.
 A Saját cégek számlázási beállításaiban a számlaelőtag, a bank neve és a bankszámlaszám külön menthető. A mezők cégenként az adatbázisban tárolódnak, RowVersion-védelemmel. A CompanyInvoiceSettings migráció szükséges. A meglévő cégek üres mezőkkel indulnak. Az előtagot előzetesen a Számlázz.hu felületén kell létrehozni.
 
 ### PDF-fájlnevek
@@ -134,3 +134,8 @@ A FreeInvoiceLines migráció után az Új számla gomb ajánlás nélkül is l�
 A szerkesztő aktív eseti szolgáltatásokból ajánl nevet, egységet, bruttó díjat és alapáfát. A hiányzó adatok kitöltendők. Az Egyedi tétel művelettel termék, eszköz vagy egyéb szabad megnevezés adható hozzá. A sorok módosíthatók és eltávolíthatók, legalább egy tétel szükséges a mentéshez. A kézi és az eseti sablonból másolt sor szolgáltatásfoglalás nélkül tárolódik. A havi ajánlásból származó sor megőrzi a forrásszolgáltatást és a forráshónapot. Eltávolítása felszabadítja az adott ajánlást.
 
 Az áfastátusz és a kiállítás ugyanazokat a szabályokat használja az ajánlásból és a szabadon létrehozott piszkozatnál.
+
+A piszkozatszerkesztő felső sora Saját cég, Vevő, Fizetési mód sorrendű. A második sorban az öt dátummező és a Folyamatos teljesítés jelölő található. A harmadik sorban az eseti szolgáltatásválasztó, a Hozzáadás és az Egyedi tétel műveletek szerepelnek.
+### Sztornózás – 20261210193500_InvoiceReversal
+
+A Számlák sorvégi menüjében indítható. Az indok az Agent megjegyzése. A külső azonosítós előellenőrzés után RowVersion védi a Pending/PendingRelease foglalást. Bizonytalan válasznál nincs ismételt küldés, kézi egyeztetés szükséges. Siker esetén az eredeti Done állapotú, a külön sztornóbizonylat OriginalNumber mezője azonos cégen belül hivatkozik rá. A tételösszegek pozitív nagyságok, a sztornó előjele a dokumentum szintjén negatív. Ezt a későbbi kimutatásokban is figyelembe kell venni. Visszahelyezéskor az eredeti sorok ServiceId mezője kiürül. Az ST- azonosító helyi, a sztornó PDF forrása a mentett Agent válasz.

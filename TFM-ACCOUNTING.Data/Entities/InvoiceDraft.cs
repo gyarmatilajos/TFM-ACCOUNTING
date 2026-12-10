@@ -6,6 +6,8 @@ public sealed class InvoiceDraft : IAuditable
     public string? ExternalId { get; set; }
     public string? SubmissionXml { get; set; }
     public string? InvoiceNumber { get; set; }
+    public string? OriginalNumber { get; set; }
+    public string? ReversalState { get; set; }
     public string? InvoiceXml { get; set; }
     public string? PdfPath { get; set; }
     public int OwnCompanyId { get; set; }

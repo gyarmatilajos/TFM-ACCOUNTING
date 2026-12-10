@@ -10,6 +10,8 @@ internal sealed class DraftConfiguration : IEntityTypeConfiguration<InvoiceDraft
     {
         b.Property(x => x.ExternalId).HasMaxLength(64);
         b.HasIndex(x => x.ExternalId).IsUnique().HasFilter("[ExternalId] IS NOT NULL");
+        b.Property(x => x.OriginalNumber).HasMaxLength(100);
+        b.Property(x => x.ReversalState).HasMaxLength(16);
         b.Property(x => x.InvoiceNumber).HasMaxLength(100);
         b.HasIndex(x => new { x.OwnCompanyId, x.InvoiceNumber }).IsUnique().HasFilter("[InvoiceNumber] IS NOT NULL");
         b.Property(x => x.PdfPath).HasMaxLength(1000);

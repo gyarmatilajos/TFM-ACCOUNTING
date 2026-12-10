@@ -114,7 +114,7 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
         return null;
     }
 
-    public Task<Response<int>> ChangeAsync(InvoiceDraft original, DraftEdit? edit) => Run<int>(async db =>
+    public Task<Response<int>> ChangeAsync(InvoiceDraft original, DraftEdit? edit, Action<InvoiceDraft>? onSaved = null) => Run<int>(async db =>
     {
         var draft = original.Id == 0 ? new InvoiceDraft() :
             await db.InvoiceDrafts.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == original.Id);
@@ -176,6 +176,7 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
             db.Entry(draft).Property(x => x.UpdatedAtUtc).IsModified = true;
         }
         await db.SaveChangesAsync();
+        if (edit != null) onSaved?.Invoke(draft);
         return Response<int>.Success(draft.Id);
     });
 
