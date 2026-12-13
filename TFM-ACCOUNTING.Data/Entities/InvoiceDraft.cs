@@ -6,6 +6,8 @@ public sealed class InvoiceDraft : IAuditable
     public string? ExternalId { get; set; }
     public string? SubmissionXml { get; set; }
     public string? InvoiceNumber { get; set; }
+    public decimal? ImportedGross { get; set; }
+    public string? ImportedType { get; set; }
     public string? CorrectionOf { get; set; }
     public int? PreviousInvoiceId { get; set; }
     public decimal? CorrectionGross { get; set; }
@@ -31,6 +33,10 @@ public sealed class InvoiceDraft : IAuditable
 
 public sealed class DraftLine
 {
+    // Historical links must not occupy the unique slot for a monthly billing suggestion.
+    public int? ImportedServiceId { get; set; }
+    public string? ImportDecision { get; set; }
+    public string? ProposedServiceName { get; set; }
     public int Id { get; set; }
     public int InvoiceDraftId { get; set; }
     public int? ServiceId { get; set; }

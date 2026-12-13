@@ -12,6 +12,7 @@ public partial class CatalogView : UserControl
     public ServiceCatalog? Service { get; set; }
     private CatalogData data = new([], [], []);
     private ServiceItem current = new("");
+    private PendingService? pending;
     private readonly List<Rate> rates = [];
     private readonly List<Period> periods = [];
     private int page;
@@ -22,6 +23,7 @@ public partial class CatalogView : UserControl
     {
         InitializeComponent();
         Vat.ItemsSource = new[] { "", "27", "18", "5", "0", "TAM" };
+        Vat.SelectionChanged += (_, _) => UpdateVatHint();
         Editor.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(Changed), true);
         Editor.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(Changed), true);
         Editor.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(Changed), true);
@@ -33,6 +35,7 @@ public partial class CatalogView : UserControl
     {
         if (loading || e.OriginalSource is ListBox or TabControl || e.OriginalSource is ToggleButton and not CheckBox) return;
         dirty = true;
+        SaveError.Visibility = Visibility.Collapsed;
         if (e.OriginalSource is TextBox input)
         {
             if (input == Month || input == Gross) ratePending = true;
@@ -87,6 +90,9 @@ public partial class CatalogView : UserControl
     private void Edit(ServiceItem item)
     {
         loading = true;
+        pending = null;
+        SaveError.Visibility = ImportedVatHint.Visibility = Visibility.Collapsed;
+        Buyer.IsEnabled = Issuer.IsEnabled = true;
         current = item;
         Rows.SelectedItem = item.Id == 0 ? null : item;
         Heading.Text = item.Id == 0 ? "Új szolgáltatás" : "Szolgáltatás szerkesztése";
@@ -119,6 +125,52 @@ public partial class CatalogView : UserControl
         loading = dirty = periodPending = ratePending = false;
     }
 
+    private async void ImportServices(object sender, RoutedEventArgs e)
+    {
+        if (Service == null || !MayLeave()) return;
+        var company = FilterCompany.SelectedValue as int? ?? 0;
+        IsEnabled = false;
+        try
+        {
+            var result = await Service.PendingAsync();
+            if (result.Data is not { } groups) { Feedback.Text = result.Message; return; }
+            if (groups.Length == 0) { Feedback.Text = "Nincs feldolgozásra váró importált szolgáltatás."; return; }
+            var catalog = await Service.LoadAsync();
+            if (catalog.Data == null) { Feedback.Text = catalog.Message; return; }
+            data = catalog.Data;
+            var window = new ServiceImportWindow(Service, data, groups, company) { Owner = Window.GetWindow(this) };
+            if (window.ShowDialog() != true || window.Selection is not { } selected) return;
+            var template = selected.Template(window.Regular);
+            Edit(template);
+            pending = selected;
+            UpdateVatHint();
+            Buyer.IsEnabled = Issuer.IsEnabled = Kind.IsEnabled = false;
+            Heading.Text = $"Import • {selected.Lines.Length} számlatétel";
+            if (window.Regular)
+            {
+                if (!selected.Daily && !selected.Monthly) Basis.SelectedIndex = -1;
+                Gross.Text = selected.Daily || selected.Monthly ? selected.UnitPrice.ToString(Hu) : "";
+                ratePending = true;
+            }
+            dirty = true;
+            Feedback.Text = (template.VatCode == null ? "Válassz alapértelmezett áfakódot. " : "") +
+                (window.Regular ? "Ellenőrizd az elszámolást, add hozzá a díjat a megfelelő kezdőhónappal és rögzítsd az aktív időszakot." :
+                    "Ellenőrizd a sablont. Mentéskor az összes kijelölt számlatételt hozzárendeljük.");
+        }
+        finally { IsEnabled = true; }
+    }
+
+    private void UpdateVatHint()
+    {
+        if (pending == null || Kind.SelectedIndex != 1 || !string.IsNullOrWhiteSpace(Vat.SelectedItem as string))
+        {
+            ImportedVatHint.Visibility = Visibility.Collapsed;
+            return;
+        }
+        ImportedVatHint.Text = $"A számlán szereplő áfakód: {pending.Latest.Vat}. Válaszd ki a szolgáltatás alapértelmezett áfakódját. Az AAM státuszt számlázáskor a saját cég adatai alapján kezeli a program.";
+        ImportedVatHint.Visibility = Visibility.Visible;
+    }
+
     private void ChangeKind(object sender, SelectionChangedEventArgs e)
     {
         var recurring = Kind.SelectedIndex == 1;
@@ -134,7 +186,7 @@ public partial class CatalogView : UserControl
 
     private void ChangeBasis(object sender, SelectionChangedEventArgs e)
     {
-        if (!loading) MeasureUnit.Text = Basis.SelectedIndex == 1 ? "nap" : "hó";
+        if (!loading && Basis.SelectedIndex >= 0) MeasureUnit.Text = Basis.SelectedIndex == 1 ? "nap" : "hó";
     }
 
     private void DisplayHistory()
@@ -214,14 +266,44 @@ public partial class CatalogView : UserControl
         DisplayHistory();
     }
 
+    private void ShowSaveError(string message, Control? field = null, TabItem? tab = null)
+    {
+        if (tab != null) Tabs.SelectedItem = tab;
+        else if (field != null) Tabs.SelectedIndex = 0;
+        Feedback.Text = "";
+        SaveError.Text = "Sikertelen mentés. " + message;
+        SaveError.Visibility = Visibility.Visible;
+        if (field == null) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            field.BringIntoView();
+            field.Focus();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     private async void Save(object sender, RoutedEventArgs e)
     {
         if (Service is null) return;
         var recurring = Kind.SelectedIndex == 1;
+        if (recurring && Basis.SelectedIndex < 0)
+        {
+            ShowSaveError("Válassz havi vagy napi elszámolást, és ellenőrizd a hozzá tartozó díjat.", Basis);
+            return;
+        }
+        if (recurring && string.IsNullOrWhiteSpace(MeasureUnit.Text))
+        {
+            ShowSaveError("Add meg a mennyiségi egységet.", MeasureUnit);
+            return;
+        }
+        if (recurring && string.IsNullOrWhiteSpace(Vat.SelectedItem as string))
+        {
+            ShowSaveError("Válaszd ki a szolgáltatás alapértelmezett áfakódját.", Vat);
+            return;
+        }
         if (recurring && (ratePending || periodPending))
         {
-            Tabs.SelectedItem = ratePending ? RatesTab : PeriodsTab;
-            Feedback.Text = "Előbb add hozzá a beírt adatokat a listához.";
+            ShowSaveError(ratePending ? "Add hozzá a beírt díjat a díjtörténethez." : "Add hozzá a beírt időszakot a listához.",
+                tab: ratePending ? RatesTab : PeriodsTab);
             return;
         }
         var vat = Vat.SelectedItem as string;
@@ -241,14 +323,31 @@ public partial class CatalogView : UserControl
         }
         else if (!string.IsNullOrWhiteSpace(Price.Text))
         {
-            if (!Amount(Price.Text, out var price)) { Feedback.Text = "Érvénytelen bruttó díj."; return; }
+            if (!Amount(Price.Text, out var price)) { ShowSaveError("Érvénytelen bruttó díj.", Price); return; }
             item = item with { Price = price };
+        }
+        if (item.ValidationError() is string error)
+        {
+            ShowSaveError(error, tab: recurring && rates.Count == 0 ? RatesTab :
+                recurring && periods.Count == 0 ? PeriodsTab : null);
+            return;
         }
         IsEnabled = false;
         try
         {
-            var result = await Service.SaveAsync(item);
-            if (result.Data is not { } saved) { Feedback.Text = result.Message; return; }
+            ServiceItem saved;
+            if (pending != null)
+            {
+                var result = await Service.ResolveAsync(pending, create: item);
+                if (result.Data == null) { ShowSaveError(result.Message ?? "Ellenőrizd a megadott adatokat."); return; }
+                saved = result.Data;
+            }
+            else
+            {
+                var result = await Service.SaveAsync(item);
+                if (result.Data == null) { ShowSaveError(result.Message ?? "Ellenőrizd a megadott adatokat."); return; }
+                saved = result.Data;
+            }
             data = data with { Items = data.Items.Where(x => x.Id != saved.Id).Append(saved).OrderBy(x => x.Name).ThenBy(x => x.Id).ToArray() };
             ShowPage();
             Edit(saved);

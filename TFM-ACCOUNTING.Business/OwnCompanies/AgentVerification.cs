@@ -14,31 +14,44 @@ public static class AgentVerification
 
     public static string NormalizeTaxNumber(string value) => value.Replace("-", "").Replace(" ", "").Trim();
 
-    public static async Task<Response<Unit>> VerifyAsync(string taxNumber, string number, string key)
+    public static async Task<Response<Unit>> VerifyAsync(string taxNumber, string number, string key,
+        CancellationToken cancellationToken = default)
     {
+        var result = await QueryAsync(taxNumber, number, key, cancellationToken);
+        return result.IsSuccess ? Response<Unit>.Success(Unit.Value)
+            : Response<Unit>.Failure(result.ErrorCode!.Value, result.Message!);
+    }
+
+    internal static async Task<Response<XElement>> QueryAsync(string taxNumber, string number, string key,
+        CancellationToken cancellationToken, bool includePdf = false)
+    {
+        static Response<XElement> Invalid(string message) => Response<XElement>.Failure(ErrorCode.Validation, message);
         var tax = NormalizeTaxNumber(taxNumber);
         if (tax.Length != 11 || !tax.All(char.IsAsciiDigit))
-            return Failure("A céghez előbb adj meg teljes magyar adószámot.");
+            return Invalid("A céghez előbb adj meg teljes magyar adószámot.");
         if (string.IsNullOrWhiteSpace(number) || string.IsNullOrWhiteSpace(key))
-            return Failure("Adj meg egy ismert számlaszámot és Számla Agent-kulcsot.");
+            return Invalid("Adj meg egy ismert számlaszámot és Számla Agent-kulcsot.");
 
         XNamespace ns = "http://www.szamlazz.hu/xmlszamlaxml";
         var query = new XElement(ns + "xmlszamlaxml", new XElement(ns + "szamlaagentkulcs", key),
-            new XElement(ns + "szamlaszam", number.Trim()), new XElement(ns + "pdf", false));
+            new XElement(ns + "szamlaszam", number.Trim()), new XElement(ns + "pdf", includePdf));
         try
         {
             using var body = new MultipartFormDataContent();
             body.Add(new StringContent(query.ToString(), Encoding.UTF8, "application/xml"),
                 "action-szamla_agent_xml", "query.xml");
-            using var response = await Client.PostAsync("https://www.szamlazz.hu/szamla/", body);
+            using var response = await Client.PostAsync("https://www.szamlazz.hu/szamla/", body, cancellationToken);
             response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync();
-            using var reader = XmlReader.Create(stream, new XmlReaderSettings { MaxCharactersInDocument = 8000000 });
-            return CheckInvoice(XElement.Load(reader), tax, number.Trim());
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var reader = XmlReader.Create(stream, new XmlReaderSettings { MaxCharactersInDocument = includePdf ? 32000000 : 8000000 });
+            var xml = XElement.Load(reader);
+            var check = CheckInvoice(xml, tax, number.Trim());
+            return check.IsSuccess ? Response<XElement>.Success(xml) : Invalid(check.Message!);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or XmlException or IOException or ArgumentException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or XmlException or IOException or ArgumentException)
         {
-            return Response<Unit>.Failure(ErrorCode.StorageUnavailable, "A Számla Agent válaszát nem sikerült lekérni vagy feldolgozni.");
+            return Response<XElement>.Failure(ErrorCode.StorageUnavailable, "A Számla Agent válaszát nem sikerült lekérni vagy feldolgozni.");
         }
     }
 

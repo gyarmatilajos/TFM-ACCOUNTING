@@ -3,6 +3,8 @@ using TFM_ACCOUNTING.Data.Entities;
 using System.Windows;
 using System.Windows.Controls;
 using TFM_ACCOUNTING.Business.Services;
+using TFM_ACCOUNTING.Business.OwnCompanies;
+using System.Collections.ObjectModel;
 
 namespace TFM_ACCOUNTING.Desktop.Views;
 
@@ -29,11 +31,18 @@ public partial class MonthlyView : UserControl
     {
         public string IdentifierSortKey => InvoiceSortKey(Identifier);
         public string Identifier => Draft.InvoiceNumber ?? (Draft.ExternalId != null ? "Ellenőrzésre vár" : $"Piszkozat #{Draft.Id}");
-        public decimal Gross => Draft.CorrectionGross ?? (Draft.OriginalNumber == null ? 1 : -1) * Draft.Lines.Sum(x => x.Gross);
+        public decimal Gross => Draft.ImportedGross ?? Draft.CorrectionGross ?? (Draft.OriginalNumber == null ? 1 : -1) * Draft.Lines.Sum(x => x.Gross);
         public Visibility MenuVisibility => Draft.InvoiceNumber != null && Draft.ExternalId != null &&
             Draft.CorrectionOf == null && (Draft.ReversalState is null or "Done" or "Corrected") && Draft.OriginalNumber == null ? Visibility.Visible : Visibility.Collapsed;
         public Visibility BadgeVisibility => Draft.InvoiceNumber == null && Draft.CorrectionOf == null ? Visibility.Collapsed : Visibility.Visible;
-        public string Badge => Draft.CorrectionOf != null ? "Helyesbítő · " + Draft.CorrectionOf :
+        public string Badge => Draft.ImportedType is string type
+            ? string.Join(" · ", new[] {
+                type == "Számla" ? "Normál" : type,
+                Draft.OriginalNumber ?? Draft.CorrectionOf,
+                Draft.ReversalState switch { "Done" => "Sztornózott", "Corrected" => "Helyesbített", _ => null },
+                "Import"
+            }.Where(part => !string.IsNullOrWhiteSpace(part)))
+            : Draft.CorrectionOf != null ? "Helyesbítő · " + Draft.CorrectionOf :
             Draft.OriginalNumber != null ? "Sztornó · " + Draft.OriginalNumber :
             Draft.ReversalState switch { null => "Normál", "Corrected" => "Helyesbített", "Correcting" => "Helyesbítés folyamatban", "Done" => "Sztornózott", _ => "Sztornó ellenőrzése" };
         public string BadgeColor => Draft.CorrectionOf != null ? "#D5E9FF" : Draft.OriginalNumber != null ? "#E3E8EE" :
@@ -43,6 +52,284 @@ public partial class MonthlyView : UserControl
     public ServiceCatalog? Service { get; set; }
 
     public MonthlyView() => InitializeComponent();
+
+    private async void PreviewImport(object sender, RoutedEventArgs e)
+    {
+        var owner = Window.GetWindow(this);
+        if (Company.SelectedValue is not int id || id <= 0 || Drafts == null)
+        {
+            MessageBox.Show(owner, "Válassz ki egy saját céget az előnézethez.", "Excel-import");
+            return;
+        }
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Excel-munkafüzet (*.xlsx)|*.xlsx" };
+        if (dialog.ShowDialog(owner) != true) return;
+        var company = Company.Text;
+        IsEnabled = false;
+        try
+        {
+            var (prefix, known) = await Drafts.ImportContextAsync(id);
+            InvoiceImportPreview.Preview preview;
+            while (true)
+            {
+                var result = await Task.Run(() => InvoiceImportPreview.TryRead(dialog.FileName, prefix, known));
+                if (result.Data is { } loaded) { preview = loaded; break; }
+                if (MessageBox.Show(owner, $"{dialog.SafeFileName}\n\n{result.Message}\n\nÚjrapróbálod a beolvasást?",
+                    "Excel-import", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            }
+            var rows = new ObservableCollection<InvoiceImportRow>(preview.Rows);
+            if (rows.Count == 0)
+            {
+                MessageBox.Show(owner,
+                    $"A kiválasztott céghez ({company}) nincs megfelelő számlaszám.\n" +
+                    $"Elvárt forma: {prefix}-ÉÉÉÉ-sorszám\n\n" +
+                    $"Eltérő előtag: {preview.OtherPrefix}\nNem számlaszám: {preview.Invalid}\n\n" +
+                    "Ellenőrizd a kiválasztott céget és az Excel-fájlt.",
+                    "Excel-import", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var panel = new DockPanel { Margin = new Thickness(20) };
+            var summary = new TextBlock
+            {
+                Text = $"{company} • {dialog.SafeFileName}\n" +
+                    $"Elfogadott sorok ({prefix}): {rows.Count}     Új: {rows.Count(x => x.Status == InvoiceImportPreview.New)}     " +
+                    $"Már nyilvántartott: {rows.Count(x => x.Status == InvoiceImportPreview.Known)}     " +
+                    $"Fájlban ismétlődő: {rows.Count(x => x.Status == InvoiceImportPreview.Duplicate)}\n" +
+                    $"Kihagyva eltérő előtag miatt: {preview.OtherPrefix}     Nem számlaszám: {preview.Invalid}\n" +
+                    "Az előnézet az Excel-fájl legutóbb mentett adatait mutatja. Mentés csak az import jóváhagyásakor történik.",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,16)
+            };
+            DockPanel.SetDock(summary, Dock.Top);
+            panel.Children.Add(summary);
+            var grid = new DataGrid { IsReadOnly = true, AutoGenerateColumns = false, ItemsSource = rows };
+            void Column(string title, string property, double weight) =>
+                grid.Columns.Add(new DataGridTextColumn { Header = title, Binding = new System.Windows.Data.Binding(property),
+                    Width = new DataGridLength(weight, DataGridLengthUnitType.Star) });
+            Column("Excel-sor", nameof(InvoiceImportRow.Row), 1);
+            Column("Számlaszám", nameof(InvoiceImportRow.Number), 3);
+            Column("Állapot", nameof(InvoiceImportRow.Status), 2);
+            Column("Típus", "Invoice.Type", 2);
+            Column("Vevő", "Invoice.Buyer", 3);
+            Column("Bruttó", "Invoice.Amount", 2.5);
+            Column("Partner", "Invoice.PartnerStatus", 4);
+            grid.Columns.Add(new DataGridTextColumn
+            {
+                Header = "Számla Agent",
+                Binding = new System.Windows.Data.Binding(nameof(InvoiceImportRow.ResultText)),
+                Width = new DataGridLength(4, DataGridLengthUnitType.Star),
+                ElementStyle = new Style(typeof(TextBlock))
+                {
+                    Setters = { new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap) }
+                }
+            });
+            grid.RowHeight = double.NaN;
+            var window = new Window { Owner = owner, Title = "Excel-import előnézete", Content = panel,
+                Width = Math.Min(1280, SystemParameters.WorkArea.Width), Height = 650, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            var footer = new DockPanel { Margin = new Thickness(0,14,0,0) };
+            var commit = new Button { Content = "Import véglegesítése", Margin = new Thickness(10,0,0,0),
+                Style = (Style)FindResource("PrimaryButton"), IsEnabled = rows.Any(r => r.Status == InvoiceImportPreview.Known) };
+            DockPanel.SetDock(commit, Dock.Right);
+            footer.Children.Add(commit);
+            var check = new Button { Content = "Új számlák ellenőrzése", IsEnabled = rows.Any(r => r.NeedsVerification) };
+            var progress = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+            DockPanel.SetDock(check, Dock.Right);
+            footer.Children.Add(check);
+            var details = new Button { Content = "Számla részletei", IsEnabled = false, Margin = new Thickness(0,0,10,0) };
+            DockPanel.SetDock(details, Dock.Right);
+            footer.Children.Add(details);
+            var review = new Button { Content = "Szolgáltatások", IsEnabled = false, Margin = new Thickness(0,0,10,0) };
+            DockPanel.SetDock(review, Dock.Right);
+            footer.Children.Add(review);
+            ServiceProposal[] decisions = [];
+            review.Click += (_, _) =>
+            {
+                if (data == null) return;
+                var issued = drafts.Items.Where(x => x.InvoiceNumber != null).ToArray();
+                var adjusted = issued.Where(x => x.OwnCompanyId == id)
+                    .SelectMany(x => new[] { x.OriginalNumber, x.CorrectionOf }).OfType<string>();
+                var history = issued.Where(x => x.OwnCompanyId != id && x.OriginalNumber == null &&
+                        x.CorrectionOf == null && x.ReversalState == null)
+                    .SelectMany(x => x.Lines.Select(l => new ServiceHistory(x.PartnerId, x.OwnCompanyId, l.Name)));
+                var proposals = ServiceRecognition.Build(id, rows, data, adjusted, history);
+                if (proposals.Length == 0) return;
+                foreach (var p in proposals)
+                {
+                    var previous = decisions.FirstOrDefault(d => d.Buyer == p.Buyer && d.Name == p.Name &&
+                        d.Currency == p.Currency && d.Sources.SequenceEqual(p.Sources));
+                    if (previous != null && p.Options.Contains(previous.Decision))
+                    {
+                        p.Decision = previous.Decision;
+                        p.ProposedName = previous.ProposedName;
+                    }
+                }
+                if (new ServiceReviewWindow(company, proposals) { Owner = window }.ShowDialog() != true) return;
+                decisions = proposals;
+                progress.Text = $"Hozzárendelve: {decisions.Count(p => p.Decision.ServiceId != null)}    " +
+                    $"Új: {decisions.Count(p => p.Decision.Label == ServiceRecognition.Create)}    " +
+                    $"Kihagyva: {decisions.Count(p => p.Decision.Label == ServiceRecognition.Skip)}    " +
+                    $"Később: {decisions.Count(p => p.Decision.Label == ServiceRecognition.Later)}";
+            };
+            ImportPartner[]? partners = null;
+            var originals = known.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            void ShowDetails()
+            {
+                if (!grid.IsEnabled || grid.SelectedItem is not InvoiceImportRow { Invoice: { } invoice, Status: InvoiceImportPreview.New } row || partners == null) return;
+                var reference = invoice.Reference;
+                var link = reference.Length == 0
+                    ? invoice.Type is "Sztornó" or "Helyesbítő" or "Jóváíró" ? "Hiányzó hivatkozás – ellenőrizendő" : "—"
+                    : reference + " • " + (originals.Contains(reference) ? "nyilvántartott" :
+                        rows.Any(r => r.Verified && string.Equals(r.Number, reference, StringComparison.OrdinalIgnoreCase))
+                        ? "ellenőrzött számla az előnézetben" : "nincs ellenőrzött egyezés");
+                var dialogWindow = new ImportDetailsWindow(row.Number, invoice, link, partners) { Owner = window };
+                if (dialogWindow.ShowDialog() == true && dialogWindow.Selection is { } selected)
+                {
+                    var updated = row with { Invoice = invoice with { Partner = selected, Match = "Kézzel kiválasztva", NewPartner = false } };
+                    progress.Text = "A módosított partner szolgáltatásait ellenőrizd újra.";
+                    rows[rows.IndexOf(row)] = updated;
+                    decisions = decisions.Where(p => !p.Sources.Any(s => s.Number == row.Number)).ToArray();
+                    commit.IsEnabled = true;
+                    grid.SelectedItem = updated;
+                }
+            }
+            grid.SelectionChanged += (_, _) => details.IsEnabled = grid.IsEnabled &&
+                grid.SelectedItem is InvoiceImportRow { Verified: true, Status: InvoiceImportPreview.New };
+            details.Click += (_, _) => ShowDetails();
+            grid.MouseDoubleClick += (_, args) =>
+            {
+                if (args.OriginalSource is DependencyObject origin && ItemsControl.ContainerFromElement(grid, origin) is DataGridRow)
+                    ShowDetails();
+            };
+            footer.Children.Add(progress);
+            DockPanel.SetDock(footer, Dock.Bottom);
+            panel.Children.Add(footer);
+            panel.Children.Add(grid);
+            CancellationTokenSource? active = null;
+            bool saving = false, reload = false;
+            window.Closing += (_, args) =>
+            {
+                if (saving) args.Cancel = true;
+                active?.Cancel();
+            };
+            commit.Click += RunBatch;
+            check.Click += RunBatch;
+            async void RunBatch(object senderButton, RoutedEventArgs args)
+            {
+                if (active != null)
+                {
+                    active.Cancel();
+                    check.IsEnabled = false;
+                    return;
+                }
+                var folder = senderButton == commit ? Folder?.Read().Data : null;
+                var batch = rows.Where(r => r.CanImport || r.Status == InvoiceImportPreview.Known).ToArray();
+                var skipped = rows.Where(r => r.SkipReason != null).ToArray();
+                var pending = skipped.Length;
+                if (senderButton == commit)
+                {
+                    if (string.IsNullOrWhiteSpace(folder))
+                    {
+                        progress.Text = "Előbb állítsd be a PDF-ek mentési mappáját.";
+                        return;
+                    }
+                    var count = batch.Count(r => r.CanImport);
+                    var reasons = string.Concat(skipped.Take(5).Select(r => $"  {r.Number} – {r.SkipReason}\n"));
+                    if (pending > 5) reasons += $"  További {pending - 5} sor részletei a listában.\n";
+                    var buyers = batch.Where(r => r.CanImport && r.Invoice!.NewPartner)
+                        .Select(r => AgentVerification.NormalizeTaxNumber(r.Invoice!.Tax)).Distinct().Count();
+                    if (MessageBox.Show(window, $"{company}\n\nImportálható új számla: {count}\n" +
+                        $"Új partner legfeljebb: {buyers} (Vállalkozás)\nKihagyott új számla: {pending}\n{reasons}" +
+                        $"Nyilvántartott számlák PDF-ellenőrzése: {batch.Length - count}\n\n" +
+                        "A mentés számlánként történik. Az új szolgáltatások javaslatként maradnak meg. Folytatod?",
+                        "Import véglegesítése", MessageBoxButton.YesNo, MessageBoxImage.Question,
+                        MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                    saving = true;
+                }
+                using var source = new CancellationTokenSource();
+                active = source;
+                commit.IsEnabled = grid.IsEnabled = details.IsEnabled = false;
+                check.IsEnabled = true;
+                review.IsEnabled = false;
+                check.Content = "Leállítás";
+                progress.Text = "Cégadatok ellenőrzése…";
+                try
+                {
+                    var own = Companies == null ? null : (await Companies.GetAsync(id)).Data;
+                    source.Token.ThrowIfCancellationRequested();
+                    if (own == null) { progress.Text = "A saját cég nem érhető el."; return; }
+                    var tax = AgentVerification.NormalizeTaxNumber(own.TaxNumber);
+                    if (tax.Length != 11 || !tax.All(char.IsAsciiDigit))
+                    {
+                        progress.Text = "Hiányos vagy hibás a saját cég adószáma.";
+                        return;
+                    }
+                    var key = WindowsCredentials.ReadSecret("TFM Accounting/SzamlaAgent/" + tax);
+                    if (string.IsNullOrWhiteSpace(key))
+                    {
+                        progress.Text = "A kiválasztott cég Számla Agent-kulcsa hiányzik.";
+                        return;
+                    }
+                    if (saving)
+                    {
+                        int done = 0, failed = 0;
+                        foreach (var row in batch)
+                        {
+                            source.Token.ThrowIfCancellationRequested();
+                            progress.Text = $"Mentés {done + failed + 1}/{batch.Length} • {row.Number}";
+                            reload = true;
+                            var outcome = await Drafts.ImportAsync(id, tax, key, folder!, row, decisions, source.Token);
+                            rows[rows.IndexOf(row)] = row with
+                            {
+                                Status = outcome.Complete ? "Rendben" : outcome.Stored ? InvoiceImportPreview.Known : row.Status,
+                                AgentMessage = outcome.Message
+                            };
+                            if (outcome.Complete) done++; else failed++;
+                            if (outcome.Stop) break;
+                        }
+                        progress.Text = $"Rendben: {done} • Hiba: {failed} • Hátralévő: {batch.Length - done - failed + pending}";
+                        return;
+                    }
+                    partners ??= await Drafts.ImportPartnersAsync(source.Token);
+                    await InvoiceImportPreview.VerifyNewAsync(rows,
+                        (number, token) => ImportInvoice.FetchAsync(tax, number, key, partners, token),
+                        (index, total, number) => progress.Text = $"Számla Agent • {index}/{total} • {number}",
+                        source.Token);
+                    progress.Text = $"Ellenőrizve: {rows.Count(r => r.Verified)}    " +
+                        $"Sikertelen: {rows.Count(r => r.NeedsVerification && r.AgentMessage != null)}    " +
+                        $"Hátralévő: {rows.Count(r => r.NeedsVerification && r.AgentMessage == null)}";
+                }
+                catch (OperationCanceledException) when (source.IsCancellationRequested)
+                {
+                    progress.Text = saving ? "Mentés leállítva. A már mentett számlák megmaradtak." : $"Leállítva. Eddig ellenőrizve: {rows.Count(r => r.Verified)}";
+                }
+                catch (Exception)
+                {
+                    progress.Text = "A művelet megszakadt. Ellenőrizd a cég beállításait és a kapcsolatot.";
+                }
+                finally
+                {
+                    active = null;
+                    saving = false;
+                    grid.IsEnabled = true;
+                    details.IsEnabled = grid.SelectedItem is InvoiceImportRow { Verified: true, Status: InvoiceImportPreview.New };
+                    commit.IsEnabled = rows.Any(r => r.CanImport || r.Status == InvoiceImportPreview.Known);
+                    review.IsEnabled = data != null && rows.Any(r => r.Verified && r.Status == InvoiceImportPreview.New);
+                    check.IsEnabled = rows.Any(r => r.NeedsVerification);
+                    check.Content = check.IsEnabled ? "Ellenőrzés folytatása" : "Ellenőrzés kész";
+                }
+            }
+            window.ShowDialog();
+            if (reload)
+            {
+                await ReloadAsync();
+                Company.SelectedValue = id;
+                if (data != null) Notice.Text = "Az importált számlákat a teljesítés hónapjában találod.";
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(owner, "Nem sikerült elkészíteni az előnézetet.\n" + ex.Message, "Excel-import");
+        }
+        finally { IsEnabled = true; }
+    }
 
     private static DateOnly FirstOfMonth()
     {

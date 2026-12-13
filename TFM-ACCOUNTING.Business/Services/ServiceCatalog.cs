@@ -6,7 +6,7 @@ using TFM_ACCOUNTING.Data.Entities;
 
 namespace TFM_ACCOUNTING.Business.Services;
 
-public sealed class ServiceCatalog(IDbContextFactory<AccountingDbContext> factory)
+public sealed partial class ServiceCatalog(IDbContextFactory<AccountingDbContext> factory)
 {
     public Task<Response<CatalogData>> LoadAsync() => RunAsync(async db =>
     {
@@ -25,7 +25,10 @@ public sealed class ServiceCatalog(IDbContextFactory<AccountingDbContext> factor
         x.Rates.OrderByDescending(r => r.FromMonth).Select(r => new Rate(r.FromMonth, r.Gross)).ToArray(),
         x.Periods.OrderBy(p => p.Start).Select(p => new Period(p.Start, p.End)).ToArray());
 
-    public Task<Response<ServiceItem>> SaveAsync(ServiceItem item) => RunAsync<ServiceItem>(async db =>
+    public Task<Response<ServiceItem>> SaveAsync(ServiceItem item) =>
+        RunAsync(db => SaveCoreAsync(db, item));
+
+    private static async Task<Response<ServiceItem>> SaveCoreAsync(AccountingDbContext db, ServiceItem item)
     {
         if (item.ValidationError() is string error) return Response<ServiceItem>.Failure(ErrorCode.Validation, error);
         BillingServiceItem row;
@@ -85,7 +88,7 @@ public sealed class ServiceCatalog(IDbContextFactory<AccountingDbContext> factor
         }
         await db.SaveChangesAsync();
         return Response<ServiceItem>.Success(Map(row));
-    });
+    }
 
     private static Response<T> Conflict<T>() => Response<T>.Failure(ErrorCode.ConcurrencyConflict,
         "Időközben módosult a szolgáltatás. Frissítsd a listát.");

@@ -11,8 +11,27 @@ public sealed record DraftEdit(int CompanyId, int PaymentId, DateOnly Issue, Dat
     DateOnly End, bool Continuous, DateOnly Performance, string Notes, DraftEditLine[] Lines, int? BuyerId = null);
 public sealed record DraftEditLine(int Id, string Name, decimal Quantity, string Unit, decimal Price, string Vat, string? Notes = null);
 
-public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
+public sealed partial class DraftService(IDbContextFactory<AccountingDbContext> factory)
 {
+    public async Task<ImportPartner[]> ImportPartnersAsync(CancellationToken token)
+    {
+        await using var db = await factory.CreateDbContextAsync(token);
+        return await db.Partners.AsNoTracking().OrderBy(p => p.Name)
+            .Select(p => new ImportPartner(p.Id, p.Name, p.TaxNumber, p.IsActive)).ToArrayAsync(token);
+    }
+
+    public async Task<(string Prefix, string[] Numbers)> ImportContextAsync(int companyId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var prefix = await db.Set<CompanyInvoiceSettings>().Where(x => x.OwnCompanyId == companyId)
+            .Select(x => x.Prefix).SingleOrDefaultAsync();
+        if (string.IsNullOrWhiteSpace(prefix?.Trim().TrimEnd('-')))
+            throw new InvalidOperationException("Előbb add meg a kiválasztott saját cég számlaelőtagját.");
+        var numbers = await db.InvoiceDrafts.Where(x => x.OwnCompanyId == companyId && x.InvoiceNumber != null)
+            .Select(x => x.InvoiceNumber!).ToArrayAsync();
+        return (prefix.Trim().TrimEnd('-'), numbers);
+    }
+
     public static string AccountingNote(DateOnly start, DateOnly end)
     {
         var hu = System.Globalization.CultureInfo.GetCultureInfo("hu-HU");
@@ -254,6 +273,11 @@ public sealed class DraftService(IDbContextFactory<AccountingDbContext> factory)
         catch (DbUpdateConcurrencyException) { return Conflict<T>(); }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 or 1205 }) { return Conflict<T>(); }
         catch (SqlException ex) when (ex.Number == 1205) { return Conflict<T>(); }
+        catch (SqlException ex) when (ex.Number == 207)
+        {
+            return Response<T>.Failure(ErrorCode.DatabaseUnavailable,
+                "Hiányzó adatbázisoszlop. Ellenőrizd, hogy az InvoiceImport migráció telepítve van-e.");
+        }
         catch (Exception ex) when (ex is SqlException or DbUpdateException or TimeoutException or InvalidOperationException)
         {
             return Response<T>.Failure(ErrorCode.DatabaseUnavailable, "A piszkozatok nem érhetők el. Ellenőrizd az adatbázist és az OutgoingDrafts migrációt.");

@@ -17,6 +17,8 @@ internal sealed class DraftConfiguration : IEntityTypeConfiguration<InvoiceDraft
         b.Property(x => x.OriginalNumber).HasMaxLength(100);
         b.Property(x => x.ReversalState).HasMaxLength(16);
         b.Property(x => x.InvoiceNumber).HasMaxLength(100);
+        b.Property(x => x.ImportedGross).HasPrecision(24, 2);
+        b.Property(x => x.ImportedType).HasMaxLength(32);
         b.HasIndex(x => new { x.OwnCompanyId, x.InvoiceNumber }).IsUnique().HasFilter("[InvoiceNumber] IS NOT NULL");
         b.Property(x => x.PdfPath).HasMaxLength(1000);
         b.HasOne<OwnCompany>().WithMany().HasForeignKey(x => x.OwnCompanyId).OnDelete(DeleteBehavior.Restrict);
@@ -42,6 +44,11 @@ internal sealed class DraftConfiguration : IEntityTypeConfiguration<InvoiceDraft
         b.Property(x => x.Net).HasPrecision(20, 2);
         b.Property(x => x.Gross).HasPrecision(20, 2);
         b.Property(x => x.RowVersion).IsRowVersion();
-        b.ToTable(t => t.HasCheckConstraint("CK_DraftLine", "DAY(SourceMonth) = 1 AND Quantity > 0 AND Price > 0 AND Gross > 0"));
+        b.HasOne<BillingServiceItem>().WithMany().HasForeignKey(x => x.ImportedServiceId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.ImportDecision).HasMaxLength(16);
+        b.Property(x => x.ProposedServiceName).HasMaxLength(200);
+        b.ToTable(t => t.HasCheckConstraint("CK_DraftLine",
+            "DAY(SourceMonth) = 1 AND ((ImportDecision IS NULL AND Quantity > 0 AND Price > 0 AND Gross > 0) OR " +
+            "(ImportDecision IS NOT NULL AND ImportDecision IN ('Later','Skip','Create','Link','Excluded') AND ServiceId IS NULL))"));
     }
 }

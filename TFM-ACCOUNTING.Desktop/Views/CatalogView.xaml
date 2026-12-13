@@ -16,6 +16,7 @@
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
         <Button DockPanel.Dock="Right" Content="Frissítés" ui:AccountingUi.Glyph="&#xE72C;" Click="Refresh"/>
         <Button DockPanel.Dock="Right" Content="Új szolgáltatás" ui:AccountingUi.Glyph="&#xE710;" Click="NewItem" Style="{StaticResource PrimaryButton}" Margin="0,0,12,0"/>
+        <Button DockPanel.Dock="Right" Content="Szolgáltatások importja" Click="ImportServices" Margin="0,0,12,0"/>
         <TextBlock Text="Szolgáltatások" FontSize="28" FontWeight="Bold"/>
     </DockPanel>
     <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="14,10,14,2" Margin="0,0,0,16">
@@ -66,6 +67,8 @@
                     <Button DockPanel.Dock="Right" Content="Mentés" Style="{StaticResource PrimaryButton}" Click="Save" ui:AccountingUi.Glyph="&#xE74E;"/>
                     <CheckBox x:Name="Active" Content="Aktív" VerticalAlignment="Center"/>
                 </DockPanel>
+                <TextBlock x:Name="SaveError" DockPanel.Dock="Bottom" Visibility="Collapsed"
+                           Foreground="#A32626" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 <TabControl x:Name="Tabs" BorderThickness="0" Background="Transparent">
                     <TabItem Header="Alapadatok" Padding="10,7">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -88,6 +91,8 @@
                                     <StackPanel Margin="0,0,8,0"><TextBlock x:Name="UnitLabel"/><TextBox x:Name="MeasureUnit" MaxLength="30"/></StackPanel>
                                     <StackPanel><TextBlock x:Name="VatLabel"/><ComboBox x:Name="Vat"/></StackPanel>
                                 </UniformGrid>
+                                <TextBlock x:Name="ImportedVatHint" Visibility="Collapsed" TextWrapping="Wrap"
+                                           Foreground="#92530B" Margin="0,0,0,10"/>
                                 <StackPanel x:Name="Defaults">
                                     <UniformGrid Columns="2">
                                         <StackPanel Margin="0,0,8,0"><TextBlock Text="Ajánlás napja *"/><TextBox x:Name="Day" MaxLength="2"/></StackPanel>

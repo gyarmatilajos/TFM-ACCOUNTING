@@ -4,6 +4,8 @@
 
 A modul a saját cégek szolgáltatásaiból számlatervezetet készít, a jóváhagyott tervezetből a Számla Agenten keresztül papíralapú HUF-számlát állít ki, és nyilvántartja a vevővel szembeni követelést. A már kiállított számlák importtal kerülhetnek ugyanebbe a nyilvántartásba. A vevőnek az iroda küldi el a számlát. A meglévő rendszer működésének leírása a [fejlesztési kézikönyvben](fejlesztesi-dokumentacio.md) található. Az itt szereplő képernyők és adatcsoportok fejlesztési követelmények.
 
+A [szolgáltatások és szerződések kapcsolata](szolgaltatasok-es-szerzodesek.md) című tervezési jegyzet rögzíti a TFM-Manager integrációjának irányát és a szolgáltatások felismerésének szabályait.
+
 ## 1. Adatmodell és felelősségek
 
 | Adatcsoport | Tárolandó adatok és kapcsolatok |
@@ -149,3 +151,27 @@ A normál és sztornózott eredeti számlák másolata új, mentésig átmeneti 
 Az eredeti normál vagy helyesbített számla menüjéből indítható. A CorrectionOf az eredeti számlaszámot jelöli cégen belül, a PreviousInvoiceId az előző állapotot tároló bizonylatot. Egy előzménynek legfeljebb egy közvetlen folytatása lehet. A ReversalState értéke mentett piszkozatnál Correcting, kiállítás után Corrected. A be nem küldött piszkozat törlése visszaállítja a korábbi állapotot.
 
 A tételsorok az új végállapotot tárolják. A kimutatásokban a helyesbítés előjeles CorrectionGross mezője számít. Az Agent XML csak az eltérést tartalmazza. Azonos egységárnál a mennyiségi különbözetet küldjük, kerekítési eltérésnél vagy tételcserénél negatív és pozitív sort. A teljesítés és az időszak az eredeti marad. A fizetési határidő alapból a helyesbítés keltétől nyolc nap. Pusztán fejlécmegjegyzés változása nem elegendő. A helyesbítés nem foglal új ajánlást.
+
+### Számlaimport véglegesítése – 20261213140615_InvoiceImport
+
+A kliens új verziójához az InvoiceImport migráció szükséges. A migráció az InvoiceDrafts és a DraftLines táblát bővíti. Az előjeles importtételeket az ImportDecision különíti el. A kézi piszkozatok pozitív mennyiségre, árra és összegre vonatkozó szabálya megmarad. A visszafelé migrálás elveszítené az importadatokat, és előjeles sorok esetén a régi megszorítás visszaállítása meghiúsulhat.
+
+Az „Import véglegesítése” jóváhagyás után az ellenőrzött, azonosított vagy létrehozható vevőjű HUF-számlákat menti. Az új, teljes magyar adószámú partner alapértelmezett típusa Vállalkozás. Azonos név és eltérő adószám esetén kézi egyeztetés szükséges. A lista a teljesítés hónapjában mutatja a számlát. Ez a dátum önmagában nem igazol szerződéses elszámolási időszakot.
+
+- A számlaszámot, a kibocsátó adószámát és az előnézet adatait a PDF-es válasszal ismét ellenőrizni kell. Az XML a PDF nélkül marad meg.
+- A partner és a számla mentése közös tranzakció. A PDF írása ezután történik. Új útvonal csak sikeres fájlmentés után kerül a számlához. Ismételt importkor a meglévő számlát a rendszer kihagyja, a hiányzó PDF-et pótolja. Eltérő tartalmú fájlt nem ír felül.
+- A szolgáltatási döntés tételenként tárolódik. A Link történeti kapcsolatot ment, a Create jóváhagyásra váró nevet, a Skip kihagyást, a Later halasztást, az Excluded kizárt tételt jelöl. A történeti hozzárendelés nem foglal automatikusan hónapot. A szolgáltatástörzsben nem jön létre automatikusan aktív szerződés.
+- Az import nem rögzít kiegyenlítést. A számlalistában a bizonylat típusa mellett az „Import” jelölés látható, például „Normál · Import”. A pénzügyi állapot megjelenítése a későbbi követeléskezelési modul feladata.
+
+### Szolgáltatások importja a mentett tételekből
+
+A Szolgáltatások menü „Szolgáltatások importja” gombja a véglegesített importok Create és Later döntésű, pozitív mennyiségű és összegű normál tételeit mutatja. A sztornózott és helyesbített eredetik kimaradnak. Nem kell újra megnyitni az Excelt vagy lekérni a számlákat. A lekérdezés valamennyi hónapot figyelembe veszi.
+
+A csoport kulcsa a kibocsátó, a partner, a tételnév, a mennyiségi egység, a döntés és a javasolt név. A megjelenő egységdíj a legutóbbi keltezésű tétel bruttó összege osztva a mennyiséggel. A kezelő ellenőrizheti a forrástételeket, majd a következők közül választhat.
+
+- Meglévő szolgáltatáshoz rendelés. A rendszeres szolgáltatásnak ugyanahhoz a partnerhez kell tartoznia. Eltérő saját cégnél külön megerősítés szükséges.
+- Új eseti sablon. A sablon nincs a számla partneréhez vagy kibocsátójához kötve.
+- Új rendszeres szolgáltatás. A szerkesztő átveszi a partnert és a kibocsátót. A díj hatályát, az elszámolás módját és az aktív időszakot jóvá kell hagyni. AAM esetén meg kell adni az alapértelmezett szolgáltatási áfakódot.
+- Kihagyás. A számlatétel megmarad, a csoport kikerül a feldolgozandók közül.
+
+A szolgáltatás és a történeti kapcsolatok mentése közös tranzakció. Mentésig a javaslat újra megnyitható. A kapcsolat nem foglal le számlázási hónapot, ezért az aktív időszak kezdete előtt ellenőrizni kell a már kiszámlázott időszakokat.
